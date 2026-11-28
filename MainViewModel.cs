@@ -252,6 +252,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         ["current_outfit"] = "YOUR LOOK", ["definition"] = "GAME ITEM DEFINITION",
         ["dyes"] = "GAME DYE COLORS · OPTIONS", ["dye_help"] = "Each item dyes specific areas. Choices are saved; the preview keeps its original colors until those masks are decoded.",
         ["dye_primary"] = "Primary color", ["dye_pattern"] = "Pattern", ["dye_variants"] = "Dye combinations",
+        ["dye_reset"] = "Reset dyes",
         ["dye_primary_blend"] = "Primary blend", ["dye_pattern_blend"] = "Pattern blend",
         ["scene_hint"] = "HSV-colored 3D preview with outfit transforms and skeletal animation; exact game dye masks and lighting are still being matched.",
         ["poses_animations"] = "POSES & ANIMATIONS", ["animation_label"] = "Emotions and animations", ["animation_help"] = "Choose an animation or emote pack; scrub a frame to hold its pose.", ["play"] = "▶  Play", ["pause"] = "Ⅱ  Pause", ["frame"] = "Frame",
@@ -266,6 +267,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         ["dye_help"] = "Выбор красок сохранится. Превью не меняет исходные цвета, пока не восстановлены маски окрашиваемых областей.",
         ["dye_primary"] = "\u041e\u0441\u043d\u043e\u0432\u043d\u043e\u0439 \u0446\u0432\u0435\u0442", ["dye_pattern"] = "\u0423\u0437\u043e\u0440", ["dye_variants"] = "\u0421\u043e\u0447\u0435\u0442\u0430\u043d\u0438\u044f \u0446\u0432\u0435\u0442\u043e\u0432",
+        ["dye_reset"] = "Сбросить красители",
         ["dye_primary_blend"] = "\u0421\u043c\u0435\u0448\u0435\u043d\u0438\u0435 \u043e\u0441\u043d\u043e\u0432\u043d\u043e\u0433\u043e", ["dye_pattern_blend"] = "\u0421\u043c\u0435\u0448\u0435\u043d\u0438\u0435 \u0443\u0437\u043e\u0440\u0430",
         ["scene_hint"] = "Цветной 3D-предпросмотр со смещениями предметов и скелетной анимацией; игровые маски покраски и освещение ещё уточняются.",
         ["poses_animations"] = "ПОЗЫ И АНИМАЦИИ", ["animation_label"] = "Анимация персонажа", ["animation_help"] = "Выберите кадр, чтобы зафиксировать позу.", ["play"] = "▶  Старт", ["pause"] = "Ⅱ  Пауза", ["frame"] = "Кадр",
@@ -733,16 +735,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
         {
             var item = _allItems.FirstOrDefault(candidate => candidate.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
             if (item is null || !item.CanEquip || item.MeshPath is null) continue;
-            if (saved.DyeChoices?.TryGetValue(item.Name, out var dyes) == true)
-            {
-                item.SelectedPrimaryMainDye = item.PrimaryDyeChoices.FirstOrDefault(choice => choice.Name.Equals(dyes.PrimaryMain, StringComparison.OrdinalIgnoreCase));
-                item.SelectedPrimaryBlendDye = item.PrimaryDyeChoices.FirstOrDefault(choice => choice.Name.Equals(dyes.PrimaryBlend, StringComparison.OrdinalIgnoreCase));
-                item.SelectedSecondaryMainDye = item.SecondaryDyeChoices.FirstOrDefault(choice => choice.Name.Equals(dyes.SecondaryMain, StringComparison.OrdinalIgnoreCase));
-                item.SelectedSecondaryBlendDye = item.SecondaryDyeChoices.FirstOrDefault(choice => choice.Name.Equals(dyes.SecondaryBlend, StringComparison.OrdinalIgnoreCase));
-            }
             var primary = GetPrimarySlotItem(item);
             _equippedByType[primary.Definition.Type] = primary;
         }
+        foreach (var item in _equippedByType.Values.SelectMany(GetSlotParts))
+            item.RestoreDyeChoices(saved.DyeChoices?.GetValueOrDefault(item.Name));
         RefreshEquippedItems();
         await BuildOutfitAsync();
         StatusText = $"Loaded look: {saved.Name}";

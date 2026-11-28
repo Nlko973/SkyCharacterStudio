@@ -667,11 +667,16 @@ public partial class MainWindow : Window
         _ = PrepareSelectedGameShaderAsync();
     }
 
+    private void ResetDyes_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: WardrobeEntry item })
+            item.RestoreDyeChoices();
+    }
+
     private void SelectedItemDyeChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (sender is not WardrobeEntry item ||
-            e.PropertyName is not (nameof(WardrobeEntry.PrimaryDyeColorDefinition)
-                or nameof(WardrobeEntry.SecondaryDyeColorDefinition))) return;
+            e.PropertyName != nameof(WardrobeEntry.SelectedDyePair)) return;
 
         var values = BuildAvatarDyeValues(item);
         ApplyAvatarShaderOverrides(item, values, existingOnly: true);

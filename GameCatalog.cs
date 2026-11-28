@@ -124,6 +124,36 @@ public sealed class WardrobeEntry(OutfitDefinition definition, string? meshPath,
     public DyeColorDefinition? PrimaryDyeColorDefinition => ResolveDyeColor(SelectedPrimaryMainDye, SelectedPrimaryBlendDye);
     public DyeColorDefinition? SecondaryDyeColorDefinition => ResolveDyeColor(SelectedSecondaryMainDye, SelectedSecondaryBlendDye);
     public DyeColorDefinition? SelectedDyeDefinition => PrimaryDyeColorDefinition;
+
+    public void RestoreDyeChoices(SavedDyeChoices? saved = null)
+    {
+        var primaryMain = FindChoice(PrimaryDyeChoices, saved?.PrimaryMain);
+        var primaryBlend = FindChoice(PrimaryDyeChoices, saved?.PrimaryBlend);
+        var secondaryMain = FindChoice(SecondaryDyeChoices, saved?.SecondaryMain);
+        var secondaryBlend = FindChoice(SecondaryDyeChoices, saved?.SecondaryBlend);
+        if (ReferenceEquals(_selectedPrimaryMainDye, primaryMain) &&
+            ReferenceEquals(_selectedPrimaryBlendDye, primaryBlend) &&
+            ReferenceEquals(_selectedSecondaryMainDye, secondaryMain) &&
+            ReferenceEquals(_selectedSecondaryBlendDye, secondaryBlend)) return;
+
+        _selectedPrimaryMainDye = primaryMain;
+        _selectedPrimaryBlendDye = primaryBlend;
+        _selectedSecondaryMainDye = secondaryMain;
+        _selectedSecondaryBlendDye = secondaryBlend;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedPrimaryMainDye)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedPrimaryBlendDye)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedSecondaryMainDye)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedSecondaryBlendDye)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PrimaryDyeColorDefinition)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SecondaryDyeColorDefinition)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedDyeDefinition)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedDyePair)));
+    }
+
+    private static DyeColorChoice? FindChoice(IReadOnlyList<DyeColorChoice> palette, string? name) =>
+        palette.FirstOrDefault(choice => choice.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+        ?? palette.FirstOrDefault(choice => choice.IsNone);
+
     public void ConfigureDyes(IReadOnlyList<DyeColorChoice> primary, IReadOnlyList<DyeColorChoice> secondary, IReadOnlyList<DyeColorDefinition> allDyes)
     {
         _dyeDefinitions = allDyes;

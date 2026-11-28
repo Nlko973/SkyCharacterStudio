@@ -204,6 +204,8 @@
                     <ComboBox ItemsSource="{Binding SecondaryDyeChoices}" SelectedItem="{Binding SelectedSecondaryBlendDye, Mode=TwoWay}" Height="24" Margin="0,1,0,0"><ComboBox.Style><Style TargetType="ComboBox"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding HasSecondaryDye}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></ComboBox.Style><ComboBox.ItemTemplate><DataTemplate><DockPanel><Border Width="12" Height="12" CornerRadius="6" Background="{Binding Brush}" BorderBrush="#778090" BorderThickness="1" Margin="0,0,7,0"/><TextBlock Text="{Binding Label}"/></DockPanel></DataTemplate></ComboBox.ItemTemplate></ComboBox>
                   </StackPanel>
                 </Expander>
+                <Button Content="{Binding DataContext.UiText[dye_reset], RelativeSource={RelativeSource AncestorType=Window}}"
+                        Click="ResetDyes_Click" HorizontalAlignment="Left" Margin="46,4,0,0" Padding="5,2" FontSize="10"/>
               </StackPanel>
               </StackPanel>
             </Border></DataTemplate></ListBox.ItemTemplate>
