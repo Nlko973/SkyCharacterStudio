@@ -1596,6 +1596,8 @@ public partial class MainWindow : Window
             ["u_glitterScale"] = new Vector4(item.Definition.GlitterScale ?? 1),
             ["u_glitterSize"] = new Vector4(item.Definition.GlitterSize ?? 1),
             ["u_debugRenderMode"] = Vector4.Zero,
+            // A neutral Cham transition preserves the authored material color.
+            ["u_chamAmount"] = Vector4.One,
             ["u_chamScale"] = new Vector4(1),
             // The native Avatar writer treats an absent energy-cap override as a full cap.
             ["u_energyCap"] = Vector4.One,
