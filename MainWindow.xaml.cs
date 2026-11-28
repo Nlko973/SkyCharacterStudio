@@ -1570,7 +1570,6 @@ public partial class MainWindow : Window
         // DyeColorDefs records encode each game's main/blend pair as one HSV
         // result. Sky.exe supplies the resolved RGB colors through dynamic
         // u_primaryDyeColor/u_secondaryDyeColor shader parameters.
-        var lighting = GetAvatarLightingValues();
         var primary = ResolveAvatarDyeChannel(item, item.Definition.DyeablePrimary, item.PrimaryDyeColorDefinition, item.Definition.PrimaryDyeHsv);
         var secondary = ResolveAvatarDyeChannel(item, item.Definition.DyeableSecondary, item.SecondaryDyeColorDefinition, item.Definition.SecondaryDyeHsv);
         var values = new Dictionary<string, Vector4>(StringComparer.OrdinalIgnoreCase)
@@ -1589,11 +1588,6 @@ public partial class MainWindow : Window
             ["u_secondaryDyeHighlight"] = Vector4.Zero,
             ["u_primaryDyeIsDefault"] = new Vector4(primary.IsDefault),
             ["u_secondaryDyeIsDefault"] = new Vector4(secondary.IsDefault),
-            ["u_sunDir"] = lighting["u_sunDir"],
-            ["u_sunColor"] = lighting["u_sunColor"],
-            ["u_averageSkyColor"] = lighting["u_averageSkyColor"],
-            ["u_averageSkyboxColor"] = lighting["u_averageSkyboxColor"],
-            ["u_averageProbeColor"] = lighting["u_averageProbeColor"],
             ["u_probeExposure"] = new Vector4(1),
             ["u_normScale"] = new Vector4(1),
             ["u_normIntensity"] = new Vector4(1),
@@ -1609,6 +1603,8 @@ public partial class MainWindow : Window
             ["u_opacity"] = new Vector4(1),
             ["u_time"] = new Vector4((float)(DateTime.UtcNow - _animationEpoch).TotalSeconds),
         };
+        foreach (var (name, value) in GetAvatarLightingValues())
+            values[name] = value;
         if (item.Definition.ShaderParams is { Floats.Count: > 0 } shaderParameters)
             foreach (var parameter in shaderParameters.Floats)
                 if (!string.IsNullOrWhiteSpace(parameter.Name) && float.IsFinite(parameter.Value))
@@ -1648,7 +1644,7 @@ public partial class MainWindow : Window
             ["u_sunColor"] = new Vector4(keyColor, 0),
             ["u_averageSkyColor"] = new Vector4(skyColor, 0),
             ["u_averageSkyboxColor"] = new Vector4(skyColor, 0),
-            ["u_averageProbeColor"] = new Vector4(skyColor, 1),
+            ["u_averageProbeColor"] = GameAvatarProbeTexture.CreateAverageColor(skyColor),
             ["u_probeShR0"] = new Vector4(probeL0.X, 0, 0, 0),
             ["u_probeShR1"] = Vector4.Zero,
             ["u_probeShG0"] = new Vector4(probeL0.Y, 0, 0, 0),

@@ -2,6 +2,8 @@ using SharpDX;
 using SharpDX.Direct3D11;
 using SharpDX.DXGI;
 using Device = SharpDX.Direct3D11.Device;
+using Vector3 = System.Numerics.Vector3;
+using Vector4 = System.Numerics.Vector4;
 
 namespace SkyCharacterStudio;
 
@@ -13,6 +15,13 @@ internal static class GameAvatarProbeTexture
     private const int MipCount = 6;
     private const int TexelSize = 4;
     private const int BufferLength = 8190 * TexelSize;
+
+    public static Vector4 CreateAverageColor(Vector3 linearRgb)
+    {
+        // The native probe stores luminance in the fourth component.
+        var luminance = linearRgb.X * 0.2126f + linearRgb.Y * 0.7152f + linearRgb.Z * 0.0722f;
+        return new Vector4(linearRgb, MathF.Max(luminance, 1.17549435e-38f));
+    }
 
     public static ShaderResourceView Create(Device device, byte[] encodedProbe)
     {
