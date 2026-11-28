@@ -97,12 +97,15 @@ internal sealed class GameAvatarDisplayFrame : IDisposable
         _scene.Render(context, _fogOutput.RenderTargetView!, fog, drawOpaque, drawBlended, drawAlphaTest);
         try
         {
-            var bloom = display.BloomRenderer?.Render(context, display.MotionBlur,
+            var motionBlur = display.Motion is { } motion
+                ? motion.Renderer.Render(context, _fogOutput.TextureView!, fog.PerFrame, motion.Inputs)
+                : display.MotionBlur;
+            var bloom = display.BloomRenderer?.Render(context, motionBlur,
                 GameAvatarBloom.GetStepCount(_width, _height)) ?? display.Bloom;
             context.Rasterizer.SetViewport(0, 0, _width, _height);
             context.OutputMerger.SetTargets(_hdrOutput.RenderTargetView);
             _decode.Draw(context, null, display.CompositeObject, fog.PerPass, fog.PerFrame, display.CompositeSamplers,
-                _fogOutput.TextureView!, bloom, display.MotionBlur);
+                _fogOutput.TextureView!, bloom, motionBlur);
             context.OutputMerger.SetTargets(output);
             _tonemap.Draw(context, null, display.TonemapObject, fog.PerPass, fog.PerFrame, display.TonemapSamplers,
                 _hdrOutput.TextureView!, display.Hud, display.Ldr, display.TonemapData, display.LensLut);
@@ -138,4 +141,5 @@ internal sealed record GameAvatarDisplayInputs(
     Buffer TonemapObject,
     SamplerState[] CompositeSamplers,
     SamplerState[] TonemapSamplers,
-    GameAvatarBloom? BloomRenderer = null);
+    GameAvatarBloom? BloomRenderer = null,
+    (GameAvatarMotion Renderer, GameAvatarMotionInputs Inputs)? Motion = null);

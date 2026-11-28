@@ -9,21 +9,17 @@ namespace SkyCharacterStudio;
 /// <summary>Runs a game fullscreen shader pair with its reflected texture slots.</summary>
 internal sealed class GameAvatarFullscreenPass : IDisposable
 {
-    private readonly int _firstTextureSlot;
-    private readonly ShaderResourceView[] _unboundTextures;
+    private readonly int[] _textureSlots;
     private readonly VertexShader _vertex;
     private readonly PixelShader _fragment;
 
-    public GameAvatarFullscreenPass(Device device, string directory, string name, string[] textureNames, int firstTextureSlot = 3)
+    public GameAvatarFullscreenPass(Device device, string directory, string name, string[] textureNames)
     {
-        _firstTextureSlot = firstTextureSlot;
         var prefix = Path.Combine(directory, name + "-13h.win");
         var slots = GameAvatarShaderReflection.ReadTextureSlots(prefix + ".ref", textureNames);
-        for (var i = 0; i < textureNames.Length; i++)
-            if (!slots.TryGetValue(firstTextureSlot + i, out var texture) || texture != textureNames[i])
-                throw new InvalidDataException($"{name} reflection does not bind {textureNames[i]} at t{firstTextureSlot + i}.");
-
-        _unboundTextures = new ShaderResourceView[textureNames.Length];
+        var locations = slots.ToDictionary(pair => pair.Value, pair => pair.Key, StringComparer.Ordinal);
+        _textureSlots = textureNames.Select(texture => locations.TryGetValue(texture, out var slot) ? slot
+            : throw new InvalidDataException($"{name} reflection does not bind {texture}.")).ToArray();
         using var cross = new Context();
         _vertex = new VertexShader(device, Compile(cross, prefix + ".vs.spv", "vs_5_0", flipY: true));
         try
@@ -41,7 +37,7 @@ internal sealed class GameAvatarFullscreenPass : IDisposable
     public void Draw(DeviceContext context, Buffer? vertexObject, Buffer? fragmentObject, Buffer? perPass, Buffer? perFrame,
         SamplerState[] samplers, params ShaderResourceView[] textures)
     {
-        if (samplers.Length != _unboundTextures.Length || textures.Length != _unboundTextures.Length)
+        if (samplers.Length != _textureSlots.Length || textures.Length != _textureSlots.Length)
             throw new ArgumentException("Fullscreen resources do not match the reflected slots.");
         context.InputAssembler.InputLayout = null;
         context.InputAssembler.PrimitiveTopology = PrimitiveTopology.TriangleList;
@@ -53,15 +49,18 @@ internal sealed class GameAvatarFullscreenPass : IDisposable
         context.PixelShader.SetConstantBuffer(0, fragmentObject);
         context.PixelShader.SetConstantBuffer(1, perPass);
         context.PixelShader.SetConstantBuffer(2, perFrame);
-        context.PixelShader.SetSamplers(_firstTextureSlot, samplers);
-        context.PixelShader.SetShaderResources(_firstTextureSlot, textures);
         try
         {
+            for (var i = 0; i < _textureSlots.Length; i++)
+            {
+                context.PixelShader.SetSampler(_textureSlots[i], samplers[i]);
+                context.PixelShader.SetShaderResource(_textureSlots[i], textures[i]);
+            }
             context.Draw(3, 0);
         }
         finally
         {
-            context.PixelShader.SetShaderResources(_firstTextureSlot, _unboundTextures);
+            foreach (var slot in _textureSlots) context.PixelShader.SetShaderResource(slot, null);
         }
     }
 

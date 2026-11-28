@@ -42,7 +42,7 @@ internal sealed class GameAvatarBloom : IDisposable
                 _levels[i] = new Level(width, height,
                     Own(GameAvatarTransparencyLayer.CreateTarget(device, width, height, Format.R16G16B16A16_Float)));
             }
-            _down = Own(new GameAvatarFullscreenPass(device, shaderDirectory, "BloomDownOld", ["u_texHi"], firstTextureSlot: 0));
+            _down = Own(new GameAvatarFullscreenPass(device, shaderDirectory, "BloomDownOld", ["u_texHi"]));
             _up = Own(new GameAvatarFullscreenPass(device, shaderDirectory, "BloomUpOld", ["u_texLo"]));
             _vertexObject = Own(Buffer.Create(device, BindFlags.ConstantBuffer, new[] { Vector4.Zero }));
             _fragmentObject = Own(Buffer.Create(device, BindFlags.ConstantBuffer, new[] { Vector4.Zero }));
