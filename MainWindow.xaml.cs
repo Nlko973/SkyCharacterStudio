@@ -97,9 +97,12 @@ public partial class MainWindow : Window
             var delta = (float)_animationTimer.Interval.TotalSeconds;
             foreach (var (transform, speed) in _scrollingTextures)
                 transform.X = (elapsed * speed) % 1.0;
-            if (GameShaderViewport.Visibility == Visibility.Visible)
+            if (GameShaderViewport.Visibility == Visibility.Visible && _avatarMaterials.Count > 0)
+            {
                 foreach (var (_, material) in _avatarMaterials)
                     material.UpdateAnimatedValues((float)elapsed, delta);
+                GameShaderViewport.InvalidateRender();
+            }
             if (_isPosePlaying && _activeAnimation is { FrameCount: > 1 })
             {
                 var next = (int)AnimationFrameSlider.Value + 1;

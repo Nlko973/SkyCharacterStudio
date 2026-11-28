@@ -16,6 +16,15 @@ namespace SkyCharacterStudio;
 public sealed class MainViewModel : INotifyPropertyChanged
 {
     public const string DefaultInstall = @"D:\Games\Steam\steamapps\common\Sky Children of the Light";
+    // AvatarMesh adds these render parts from the native outfit pair table (build 26935361).
+    private static readonly (string Base, string Attachment)[] AvatarOutfitPairs =
+    [
+        ("CharSkyKid_Horn_AP31StarryEarring", "CharSkyKid_Horn_AP31StarryEarringStrokes"),
+        ("CharSkyKid_Mask_AP31Starry", "CharSkyKid_Mask_AP31StarryStrokes"),
+        ("CharSkyKid_Neck_AP31Starry", "CharSkyKid_Neck_AP31StarryStrokes"),
+        ("CharSkyKid_Hair_IvoryHat", "CharSkyKid_Hair_IvoryHatEars"),
+        ("CharSkyKid_Hair_MischiefCat", "CharSkyKid_Hair_MischiefCatEars"),
+    ];
     private readonly List<MeshCatalogEntry> _allMeshes = [];
     private readonly List<WardrobeEntry> _allItems = [];
     private List<WardrobeEntry> _filteredItems = [];
@@ -540,6 +549,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public async Task EquipSelectedAsync()
     {
         if (SelectedItem is not { CanEquip: true } item) return;
+        item = GetPrimarySlotItem(item);
         var type = item.Definition.Type;
         if (item.Mesh.Equals("Outfit_None", StringComparison.OrdinalIgnoreCase))
             _equippedByType.Remove(type);
@@ -653,7 +663,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
         var random = new Random();
         var candidates = _allItems
             .Where(item => item.CanEquip && _ownedItemNames.Contains(item.Name) && item.MeshPath is not null
-                && !item.Mesh.Equals("Outfit_None", StringComparison.OrdinalIgnoreCase))
+                && !item.Mesh.Equals("Outfit_None", StringComparison.OrdinalIgnoreCase)
+                && ReferenceEquals(item, GetPrimarySlotItem(item)))
             .GroupBy(item => item.Definition.Type, StringComparer.OrdinalIgnoreCase)
             .Select(group => group.ElementAt(random.Next(group.Count())))
             .ToList();
@@ -953,20 +964,22 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     private WardrobeEntry GetPrimarySlotItem(WardrobeEntry item)
     {
-        if (!item.Mesh.EndsWith("Strokes", StringComparison.OrdinalIgnoreCase)) return item;
-        var baseMesh = item.Mesh[..^"Strokes".Length];
-        return _allItems.FirstOrDefault(candidate => candidate.Definition.Type.Equals(item.Definition.Type, StringComparison.OrdinalIgnoreCase)
-            && candidate.Mesh.Equals(baseMesh, StringComparison.OrdinalIgnoreCase)) ?? item;
+        var pair = Array.Find(AvatarOutfitPairs, pair => item.Name.Equals(pair.Attachment, StringComparison.OrdinalIgnoreCase));
+        return pair.Base is null ? item : FindAvatarPairItem(item, pair.Base) ?? item;
     }
 
     private IEnumerable<WardrobeEntry> GetSlotParts(WardrobeEntry item)
     {
         yield return item;
-        var companionMesh = item.Mesh + "Strokes";
-        var companion = _allItems.FirstOrDefault(candidate => candidate.Definition.Type.Equals(item.Definition.Type, StringComparison.OrdinalIgnoreCase)
-            && candidate.Mesh.Equals(companionMesh, StringComparison.OrdinalIgnoreCase) && candidate.MeshPath is not null);
-        if (companion is not null) yield return companion;
+        var pair = Array.Find(AvatarOutfitPairs, pair => item.Name.Equals(pair.Base, StringComparison.OrdinalIgnoreCase));
+        if (pair.Attachment is not null && FindAvatarPairItem(item, pair.Attachment) is { } attachment)
+            yield return attachment;
     }
+
+    private WardrobeEntry? FindAvatarPairItem(WardrobeEntry item, string name) =>
+        _allItems.FirstOrDefault(candidate => candidate.MeshPath is not null
+            && candidate.Name.Equals(name, StringComparison.OrdinalIgnoreCase)
+            && candidate.Definition.Type.Equals(item.Definition.Type, StringComparison.OrdinalIgnoreCase));
 
     private void ApplyFilter()
     {
