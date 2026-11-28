@@ -45,11 +45,16 @@ internal sealed class GameAvatarMaterialCore : MaterialCore
     internal IReadOnlyList<GameAvatarUniformBuffer> CreateUniformBuffers() =>
         GameAvatarUniformBuffers.Create(_program, _values, _matrices);
 
-    public void UpdateMatrices(IReadOnlyDictionary<string, Matrix4x4> matrices)
+    public void UpdateMatrices(IReadOnlyDictionary<string, Matrix4x4> matrices, GlobalTransformStruct? drawTransform = null)
     {
         if (_matrices is not Dictionary<string, Matrix4x4> target) return;
         target.Clear();
         foreach (var pair in matrices) target[pair.Key] = pair.Value;
+        if (drawTransform is { } draw)
+        {
+            _values["u_eyePos"] = new Vector4(draw.EyePos.X, draw.EyePos.Y, draw.EyePos.Z, 0);
+            _values["u_viewportSize"] = new Vector4(draw.Viewport.X, draw.Viewport.Y, draw.Viewport.Z, draw.Viewport.W);
+        }
         MatricesChanged?.Invoke();
     }
 
@@ -157,7 +162,7 @@ internal sealed class GameAvatarMaterialVariable : MaterialVariable
             ["u_proj"] = projection,
             ["u_viewProj"] = viewProjection,
             ["u_viewProjInv"] = inverseViewProjection,
-        });
+        }, context.GlobalTransform);
         _constantBuffers.Upload(deviceContext);
         foreach (var (binding, view) in _textures)
         {
@@ -235,6 +240,7 @@ internal sealed class GameAvatarMaterialVariable : MaterialVariable
             var descriptor = textureName switch
             {
                 "u_probeCube" => DefaultSamplers.IBLSampler,
+                "u_windPattern" => DefaultSamplers.LinearSamplerWrapAni1,
                 "u_lightPRTex" or "u_lightCSTex" or "u_capeIntegrityNoise" => DefaultSamplers.LinearSamplerClampAni1,
                 _ => DefaultSamplers.LinearSamplerWrapAni4,
             };

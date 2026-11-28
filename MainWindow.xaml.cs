@@ -1308,59 +1308,11 @@ public partial class MainWindow : Window
         var pose = clip.Frames[frameIndex];
         var nameToIndex = clip.Bones.Select((bone, index) => (bone.Name, index))
             .ToDictionary(pair => pair.Name, pair => pair.index, StringComparer.OrdinalIgnoreCase);
-        var world = new Matrix4x4[clip.Bones.Count];
-        var worldReady = new bool[clip.Bones.Count];
-        var worldActive = new bool[clip.Bones.Count];
-        Matrix4x4 GetWorld(int index)
-        {
-            if (worldReady[index]) return world[index];
-            if (worldActive[index]) return Matrix4x4.Identity;
-            worldActive[index] = true;
-            var localPose = pose[index];
-            var local = Matrix4x4.CreateScale(localPose.Scale)
-                * Matrix4x4.CreateFromQuaternion(localPose.Rotation)
-                * Matrix4x4.CreateTranslation(localPose.Translation);
-            var parent = clip.Bones[index].ParentIndex;
-            world[index] = parent >= 0 && parent < clip.Bones.Count ? local * GetWorld(parent) : local;
-            worldActive[index] = false;
-            worldReady[index] = true;
-            return world[index];
-        }
-        for (var i = 0; i < clip.Bones.Count; i++) _ = GetWorld(i);
+        var world = SkyMeshPose.BuildWorld(clip.Bones, pose);
 
         foreach (var binding in _animatedMeshes)
         {
-            var skeleton = binding.Data.EmbeddedSkeleton!;
-            var skin = new Matrix4x4[skeleton.Count];
-            var mapped = new bool[skeleton.Count];
-            for (var i = 0; i < skeleton.Count; i++)
-            {
-                if (!nameToIndex.TryGetValue(skeleton[i].Name, out var animationBone)) continue;
-                var m = skeleton[i].InverseBindMatrix;
-                if (m.Length < 16) continue;
-                var inverseBind = new Matrix4x4(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7],
-                    m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15]);
-                skin[i] = inverseBind * world[animationBone];
-                mapped[i] = true;
-            }
-
-            var positions = new Point3DCollection(binding.Data.Vertices.Count);
-            for (var vertex = 0; vertex < binding.Data.Vertices.Count; vertex++)
-            {
-                var source = binding.Data.Vertices[vertex];
-                var original = new Vector3(source.X, source.Y, source.Z);
-                var result = Vector3.Zero;
-                var totalWeight = 0f;
-                foreach (var influence in binding.Data.BoneWeights[vertex])
-                {
-                    if ((uint)influence.BoneIndex >= (uint)skin.Length || !mapped[influence.BoneIndex]) continue;
-                    result += Vector3.Transform(original, skin[influence.BoneIndex]) * influence.Weight;
-                    totalWeight += influence.Weight;
-                }
-                if (totalWeight > 1e-5f) result /= totalWeight;
-                else result = original;
-                positions.Add(new Point3D(-result.X, result.Y, -result.Z));
-            }
+            var positions = SkyMeshPose.SkinPositions(binding.Data, nameToIndex, world);
             binding.Geometry.Positions = positions;
             var normals = new Vector3DCollection(positions.Count);
             for (var i = 0; i < positions.Count; i++) normals.Add(new Vector3D());
@@ -1620,22 +1572,24 @@ public partial class MainWindow : Window
         // result. Sky.exe supplies the resolved RGB colors through dynamic
         // u_primaryDyeColor/u_secondaryDyeColor shader parameters.
         var lighting = GetAvatarLightingValues();
+        var primary = ResolveAvatarDyeChannel(item, item.Definition.DyeablePrimary, item.PrimaryDyeColorDefinition, item.Definition.PrimaryDyeHsv);
+        var secondary = ResolveAvatarDyeChannel(item, item.Definition.DyeableSecondary, item.SecondaryDyeColorDefinition, item.Definition.SecondaryDyeHsv);
         var values = new Dictionary<string, Vector4>(StringComparer.OrdinalIgnoreCase)
         {
             ["u_diffuseColor"] = Vector4.One,
             ["u_subsurfaceColor"] = new Vector4(0.32f, 0.24f, 0.20f, 1),
             // These reflected color members are what the compiled Avatar shader
             // actually samples for its primary and secondary mask channels.
-            ["u_outfitColor0"] = GetShaderDyeColor(item, item.PrimaryDyeColorDefinition, item.Definition.PrimaryDyeHsv),
-            ["u_patternColor"] = GetShaderDyeColor(item, item.SecondaryDyeColorDefinition, item.Definition.SecondaryDyeHsv),
-            ["u_primaryDyeColor"] = GetDyeColor(item.PrimaryDyeColorDefinition),
-            ["u_secondaryDyeColor"] = GetDyeColor(item.SecondaryDyeColorDefinition),
-            ["u_primaryDyeApply"] = new Vector4(item.Definition.DyeablePrimary && item.PrimaryDyeColorDefinition is not null && item.PrimaryDyeColorDefinition.Name != "none" ? 1 : 0),
-            ["u_secondaryDyeApply"] = new Vector4(item.Definition.DyeableSecondary && item.SecondaryDyeColorDefinition is not null && item.SecondaryDyeColorDefinition.Name != "none" ? 1 : 0),
+            ["u_outfitColor0"] = primary.Color,
+            ["u_patternColor"] = secondary.Color,
+            ["u_primaryDyeColor"] = primary.Apply > 0 ? primary.Color : GetDyeColor(item.PrimaryDyeColorDefinition),
+            ["u_secondaryDyeColor"] = secondary.Apply > 0 ? secondary.Color : GetDyeColor(item.SecondaryDyeColorDefinition),
+            ["u_primaryDyeApply"] = new Vector4(primary.Apply),
+            ["u_secondaryDyeApply"] = new Vector4(secondary.Apply),
             ["u_primaryDyeHighlight"] = Vector4.Zero,
             ["u_secondaryDyeHighlight"] = Vector4.Zero,
-            ["u_primaryDyeIsDefault"] = new Vector4(item.PrimaryDyeColorDefinition is null || item.PrimaryDyeColorDefinition.Name == "none" ? 1 : 0),
-            ["u_secondaryDyeIsDefault"] = new Vector4(item.SecondaryDyeColorDefinition is null || item.SecondaryDyeColorDefinition.Name == "none" ? 1 : 0),
+            ["u_primaryDyeIsDefault"] = new Vector4(primary.IsDefault),
+            ["u_secondaryDyeIsDefault"] = new Vector4(secondary.IsDefault),
             ["u_sunDir"] = lighting["u_sunDir"],
             ["u_sunColor"] = lighting["u_sunColor"],
             ["u_averageSkyColor"] = lighting["u_averageSkyColor"],
@@ -1650,6 +1604,8 @@ public partial class MainWindow : Window
             ["u_glitterSize"] = new Vector4(item.Definition.GlitterSize ?? 1),
             ["u_debugRenderMode"] = Vector4.Zero,
             ["u_chamScale"] = new Vector4(1),
+            // The native Avatar writer treats an absent energy-cap override as a full cap.
+            ["u_energyCap"] = Vector4.One,
             ["u_capeIntegrity"] = new Vector4(1),
             ["u_opacity"] = new Vector4(1),
             ["u_time"] = new Vector4((float)(DateTime.UtcNow - _animationEpoch).TotalSeconds),
@@ -1704,17 +1660,20 @@ public partial class MainWindow : Window
         };
     }
 
-    private static Vector4 GetShaderDyeColor(WardrobeEntry item, DyeColorDefinition? dye, float[]? defaultHsv)
+    private static (Vector4 Color, float Apply, float IsDefault) ResolveAvatarDyeChannel(
+        WardrobeEntry item, bool dyeable, DyeColorDefinition? dye, float[]? defaultHsv)
     {
-        if (dye is { Name: not "none", Hsv.Length: >= 3 }) return GetDyeColor(dye);
-        if (defaultHsv is { Length: >= 3 })
+        if (dyeable && dye is { Name: not "none", Hsv.Length: >= 3 }) return (GetDyeColor(dye), 1, 0);
+        if (item.Definition.ColorOverride)
         {
-            var color = GameColorMath.FromHsvData(defaultHsv);
-            return ToLinearShaderColor(color);
+            if (defaultHsv is not { Length: 3 }) return (Vector4.One, 1, 1);
+            // The native OutfitDef parser applies a 2.2 power to the full-precision HSV conversion.
+            var rgb = GameColorMath.ToRgb(defaultHsv[0], defaultHsv[1] / 100d, defaultHsv[2] / 100d);
+            return (new Vector4(MathF.Pow(rgb.X, 2.2f), MathF.Pow(rgb.Y, 2.2f), MathF.Pow(rgb.Z, 2.2f), 1), 1, 1);
         }
-
-        var preview = GetItemRenderColor(item);
-        return ToLinearShaderColor(preview);
+        if (defaultHsv is { Length: >= 3 })
+            return (ToLinearShaderColor(GameColorMath.FromHsvData(defaultHsv)), 0, 0);
+        return (ToLinearShaderColor(GetItemRenderColor(item)), 0, 0);
     }
 
     private static Vector4 GetDyeColor(DyeColorDefinition? dye)

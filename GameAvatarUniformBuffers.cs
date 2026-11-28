@@ -31,18 +31,24 @@ internal static class GameAvatarUniformBuffers
                 throw new InvalidDataException($"No DXBC constant-buffer binding found for {block.Stage} {block.Name} at b{block.Register}.");
 
             var bytes = new byte[binding.ByteSize];
-            foreach (var field in block.Fields)
-            {
-                if (field.Offset < 0 || field.Offset + field.Size > bytes.Length)
-                    throw new InvalidDataException($"Reflected field {block.Stage}.{field.Name} exceeds its DXBC buffer ({field.Offset}+{field.Size}>{bytes.Length}).");
-                if (field.Type == 0x23 && matrices is not null && matrices.TryGetValue(field.Name, out var matrix))
-                    WriteMatrix(bytes, field, matrix);
-                else if (field.Type != 0x23 && values is not null && values.TryGetValue(field.Name, out var value))
-                    WriteField(bytes, field, value);
-            }
+            Write(block, bytes, values, matrices);
             result.Add(new GameAvatarUniformBuffer(block.Name, block.Stage, block.Register, bytes));
         }
         return result;
+    }
+
+    internal static void Write(GameShaderUniformBlock block, byte[] bytes,
+        IReadOnlyDictionary<string, Vector4>? values, IReadOnlyDictionary<string, Matrix4x4>? matrices = null)
+    {
+        foreach (var field in block.Fields)
+        {
+            if (field.Offset < 0 || field.Offset + field.Size > bytes.Length)
+                throw new InvalidDataException($"Reflected field {block.Stage}.{field.Name} exceeds its DXBC buffer ({field.Offset}+{field.Size}>{bytes.Length}).");
+            if (field.Type == 0x23 && matrices is not null && matrices.TryGetValue(field.Name, out var matrix))
+                WriteMatrix(bytes, field, matrix);
+            else if (field.Type != 0x23 && values is not null && values.TryGetValue(field.Name, out var value))
+                WriteField(bytes, field, value);
+        }
     }
 
     private static void WriteField(byte[] target, GameShaderUniformField field, Vector4 value)

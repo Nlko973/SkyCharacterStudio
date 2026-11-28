@@ -61,6 +61,7 @@ internal static class GameAvatarShaderCompiler
         fragmentCompiler.hlslOptions.shaderModel = 50;
         var fragmentSource = fragmentCompiler.Compile();
 
+        GameAvatarShaderReflection.ValidateVertexInputs(reflectionPath);
         var helixVertexSource = AdaptVertexInputLayout(vertexSource);
         var vertexStageSource = RenameStageBuffers(helixVertexSource, shaderName, "Vertex");
         var fragmentStageSource = RenameStageBuffers(fragmentSource, shaderName, "Fragment");
@@ -68,11 +69,12 @@ internal static class GameAvatarShaderCompiler
         var fragmentBytecode = CompileHlsl(fragmentStageSource, "ps_5_0", fragmentPath);
 
         var bindings = ReadBindings(vertexBytecode, fragmentBytecode);
-        var textureSlots = GameAvatarShaderReflection.ReadTextureSlots(reflectionPath);
+        var fragmentTextures = GameAvatarShaderReflection.ReadTextureSlots(reflectionPath);
+        var vertexTextures = GameAvatarShaderReflection.ReadTextureSlots(reflectionPath, ["u_windPattern"]);
         bindings = bindings.Select(binding =>
         {
+            var textureSlots = binding.Stage == "Vertex" ? vertexTextures : fragmentTextures;
             if (binding.ResourceType.Contains("texture", StringComparison.OrdinalIgnoreCase)
-                && binding.Stage.Equals("Fragment", StringComparison.OrdinalIgnoreCase)
                 && textureSlots.TryGetValue(binding.Slot, out var resourceName))
                 return binding with { Name = resourceName };
             return binding;
@@ -197,31 +199,37 @@ internal static class GameAvatarShaderCompiler
 
     private static string AdaptVertexInputLayout(string source)
     {
-        var inputs = """
-            float4 _275 : POSITION;
-                float4 _289 : COLOR0;
-                float3 _281 : NORMAL;
-                float3 _352Packed : TANGENT;
-                float3 _355Packed : BINORMAL;
-                float2 _uvTail : TEXCOORD0;
-            """;
-        var expectedInputs = """
-                float4 _275 : TEXCOORD0;
-                float4 _289 : TEXCOORD1;
-                float3 _281 : TEXCOORD2;
-                float4 _352 : TEXCOORD3;
-                float4 _355 : TEXCOORD4;
-            """;
-        if (!source.Contains(expectedInputs, StringComparison.Ordinal))
+        // SPIRV-Cross derives names from SPIR-V IDs, which can change without
+        // changing the vertex signature of the game's 13h variants.
+        var layout = Regex.Match(source,
+            @"struct SPIRV_Cross_Input\s*\{\s*float4 (?<position>\w+) : TEXCOORD0;\s*" +
+            @"float4 (?<color>\w+) : TEXCOORD1;\s*float3 (?<normal>\w+) : TEXCOORD2;\s*" +
+            @"float4 (?<uv0>\w+) : TEXCOORD3;\s*float4 (?<uv1>\w+) : TEXCOORD4;\s*\};");
+        if (!layout.Success)
             throw new InvalidDataException("Avatar vertex inputs differ from the known 13h Helix vertex layout.");
 
-        source = source.Replace(expectedInputs, inputs, StringComparison.Ordinal);
-        source = source.Replace("_352 = stage_input._352;", "_352 = float4(stage_input._352Packed, stage_input._355Packed.x);", StringComparison.Ordinal);
-        source = source.Replace("_355 = stage_input._355;", "_355 = float4(stage_input._355Packed.yz, stage_input._uvTail);", StringComparison.Ordinal);
-        if (source.Contains("_352 = stage_input._352;", StringComparison.Ordinal)
-            || source.Contains("_355 = stage_input._355;", StringComparison.Ordinal))
+        var uv0 = layout.Groups["uv0"].Value;
+        var uv1 = layout.Groups["uv1"].Value;
+        var uv0Assignment = $"{uv0} = stage_input.{uv0};";
+        var uv1Assignment = $"{uv1} = stage_input.{uv1};";
+        if (!source.Contains(uv0Assignment, StringComparison.Ordinal)
+            || !source.Contains(uv1Assignment, StringComparison.Ordinal))
             throw new InvalidDataException("Avatar vertex input assignments could not be adapted for Helix.");
-        return source;
+
+        var inputs = $$"""
+            struct SPIRV_Cross_Input
+            {
+                float4 {{layout.Groups["position"].Value}} : POSITION;
+                float4 {{layout.Groups["color"].Value}} : COLOR0;
+                float3 {{layout.Groups["normal"].Value}} : NORMAL;
+                float3 packedUv0 : TANGENT;
+                float3 packedUv1 : BINORMAL;
+                float2 uvTail : TEXCOORD0;
+            };
+            """;
+        return source.Remove(layout.Index, layout.Length).Insert(layout.Index, inputs)
+            .Replace(uv0Assignment, $"{uv0} = float4(stage_input.packedUv0, stage_input.packedUv1.x);", StringComparison.Ordinal)
+            .Replace(uv1Assignment, $"{uv1} = float4(stage_input.packedUv1.yz, stage_input.uvTail);", StringComparison.Ordinal);
     }
 
     private static SharpDX.Direct3D11.InputElement[] CreateHelixInputLayout() =>
@@ -238,7 +246,7 @@ internal static class GameAvatarShaderCompiler
         new("TEXCOORD", 0, SharpDX.DXGI.Format.R32G32_Float, 0, 1),
     ];
 
-    private static byte[] CompileHlsl(string source, string profile, string sourceName)
+    internal static byte[] CompileHlsl(string source, string profile, string sourceName)
     {
         using var result = ShaderBytecode.Compile(
             source,

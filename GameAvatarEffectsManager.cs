@@ -38,7 +38,7 @@ internal sealed class GameAvatarEffectsManager : DefaultEffectsManager
                 // names do not contain "Alpha" (Glass, Butterfly, ElderMask).
                 // AlphaTest variants instead stay opaque and rely on discard.
                 BlendStateDescription = IsBlendedAvatarShader(program)
-                    ? CreateAlphaBlendState()
+                    ? GameAvatarTransparencyLayer.CreateBlendState()
                     : null,
                 DepthStencilStateDescription = IsBlendedAvatarShader(program)
                     ? CreateTransparentDepthState(program.ShaderGroup)
@@ -57,19 +57,6 @@ internal sealed class GameAvatarEffectsManager : DefaultEffectsManager
                 "AvatarChamAlphaFullGlitter" or "AvatarChamButterfly" or "AvatarChamOceanCaustics" or
                 "AvatarOceanCaustics" or "AvatarOceanCausticsClipped" or "AvatarChamGlass" or
                 "AvatarChamBlueTear" or "AvatarChamGlitterAlphaRevamp" or "AvatarChamGlitterAlphaAttrib");
-
-    private static BlendStateDescription CreateAlphaBlendState()
-    {
-        var state = BlendStateDescription.Default();
-        state.RenderTarget[0].IsBlendEnabled = true;
-        state.RenderTarget[0].SourceBlend = BlendOption.SourceAlpha;
-        state.RenderTarget[0].DestinationBlend = BlendOption.InverseSourceAlpha;
-        state.RenderTarget[0].BlendOperation = BlendOperation.Add;
-        state.RenderTarget[0].SourceAlphaBlend = BlendOption.One;
-        state.RenderTarget[0].DestinationAlphaBlend = BlendOption.InverseSourceAlpha;
-        state.RenderTarget[0].AlphaBlendOperation = BlendOperation.Add;
-        return state;
-    }
 
     private static DepthStencilStateDescription CreateTransparentDepthState(string shaderGroup)
     {
