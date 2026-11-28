@@ -18,24 +18,21 @@ internal sealed class GameAvatarBloom : IDisposable
     private readonly GameAvatarFullscreenPass _up;
     private readonly Buffer _vertexObject;
     private readonly Buffer _fragmentObject;
-    private readonly SamplerState[] _downSamplers;
-    private readonly SamplerState[] _upSamplers;
+    private readonly SamplerState[] _samplers;
     private readonly BlendState _intermediateBlend;
     private readonly BlendState _additiveBlend;
     private readonly RasterizerState _rasterizer;
 
     // Sizes are the render-target extents for rtBloom_0 and rtBloomChain_1 through _7.
-    // Samplers belong to the caller. The optional list-35 draw uses the engine's RGBA-add state.
-    public GameAvatarBloom(Device device, string shaderDirectory, IReadOnlyList<(int Width, int Height)> sizes,
-        SamplerState downSampler, SamplerState upSampler)
+    // The optional list-35 draw uses the engine's RGBA-add state.
+    public GameAvatarBloom(Device device, string shaderDirectory, IReadOnlyList<(int Width, int Height)> sizes)
     {
         if (sizes.Count != LevelCount || sizes.Any(size => size.Width < 1 || size.Height < 1))
             throw new ArgumentException("The native bloom pyramid needs eight positive target sizes.", nameof(sizes));
-        _downSamplers = [downSampler];
-        _upSamplers = [upSampler];
         _levels = new Level[LevelCount];
         try
         {
+            _samplers = [Own(GameAvatarFullscreenPass.CreateTargetSampler(device, linear: true))];
             for (var i = 0; i < _levels.Length; i++)
             {
                 var (width, height) = sizes[i];
@@ -105,7 +102,7 @@ internal sealed class GameAvatarBloom : IDisposable
                 var high = _levels[i - 1];
                 var low = _levels[i];
                 PrepareDraw(context, high, low, low);
-                _down.Draw(context, _vertexObject, null, null, null, _downSamplers, input);
+                _down.Draw(context, _vertexObject, null, null, null, _samplers, input);
                 input = low.Target.TextureView!;
             }
 
@@ -118,7 +115,7 @@ internal sealed class GameAvatarBloom : IDisposable
                 PrepareDraw(context, high, low, high);
                 var fragment = new Vector4(low.Width, low.Height, mixes[i], Scalar);
                 context.UpdateSubresource(ref fragment, _fragmentObject);
-                _up.Draw(context, _vertexObject, _fragmentObject, null, null, _upSamplers, low.Target.TextureView!);
+                _up.Draw(context, _vertexObject, _fragmentObject, null, null, _samplers, low.Target.TextureView!);
             }
 
             if (drawAdditive is not null)

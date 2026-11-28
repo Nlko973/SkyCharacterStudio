@@ -18,6 +18,8 @@ internal sealed class GameAvatarMotion : IDisposable
     private readonly ShaderResourceViewProxy _downsampled;
     private readonly ShaderResourceViewProxy _blurred;
     private readonly Buffer _viewport;
+    private readonly SamplerState[] _downsampleSamplers;
+    private readonly SamplerState[] _blurSamplers;
 
     public GameAvatarMotion(Device device, string shaderDirectory, int width, int height)
     {
@@ -32,6 +34,10 @@ internal sealed class GameAvatarMotion : IDisposable
             _downsampled = Own(GameAvatarTransparencyLayer.CreateTarget(device, width, height, Format.R16G16B16A16_Float));
             _blurred = Own(GameAvatarTransparencyLayer.CreateTarget(device, width, height, Format.R16G16B16A16_Float));
             _viewport = Own(Buffer.Create(device, BindFlags.ConstantBuffer, new[] { new Vector4(width, height, 1f / width, 1f / height) }));
+            var linear = Own(GameAvatarFullscreenPass.CreateTargetSampler(device, linear: true));
+            var point = Own(GameAvatarFullscreenPass.CreateTargetSampler(device, linear: false));
+            _downsampleSamplers = [linear, linear];
+            _blurSamplers = [linear, point];
         }
         catch
         {
@@ -47,9 +53,9 @@ internal sealed class GameAvatarMotion : IDisposable
         try
         {
             context.OutputMerger.SetTargets(_downsampled.RenderTargetView);
-            _downsample.Draw(context, null, null, _viewport, frame, inputs.DownsampleSamplers, encodedColor, inputs.Velocity);
+            _downsample.Draw(context, null, null, _viewport, frame, _downsampleSamplers, encodedColor, inputs.Velocity);
             context.OutputMerger.SetTargets(_blurred.RenderTargetView);
-            _blur.Draw(context, null, inputs.BlurObject, _viewport, frame, inputs.BlurSamplers, _downsampled.TextureView!, inputs.Velocity);
+            _blur.Draw(context, null, inputs.BlurObject, _viewport, frame, _blurSamplers, _downsampled.TextureView!, inputs.Velocity);
             return _blurred.TextureView!;
         }
         finally
@@ -72,5 +78,4 @@ internal sealed class GameAvatarMotion : IDisposable
     }
 }
 
-internal sealed record GameAvatarMotionInputs(ShaderResourceView Velocity, Buffer BlurObject, SamplerState[] DownsampleSamplers,
-    SamplerState[] BlurSamplers);
+internal sealed record GameAvatarMotionInputs(ShaderResourceView Velocity, Buffer BlurObject);

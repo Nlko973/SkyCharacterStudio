@@ -70,6 +70,19 @@ internal sealed class GameAvatarFullscreenPass : IDisposable
         _vertex.Dispose();
     }
 
+    // Sky render-target sampler presets 1 (point) and 2 (linear min/mag).
+    internal static SamplerState CreateTargetSampler(Device device, bool linear) => new(device, new SamplerStateDescription
+    {
+        Filter = linear ? Filter.MinMagLinearMipPoint : Filter.MinMagMipPoint,
+        AddressU = TextureAddressMode.Clamp,
+        AddressV = TextureAddressMode.Clamp,
+        AddressW = TextureAddressMode.Clamp,
+        MinimumLod = -1000,
+        MaximumLod = 1000,
+        MaximumAnisotropy = 1,
+        ComparisonFunction = Comparison.Never,
+    });
+
     private static byte[] Compile(Context cross, string path, string profile, bool flipY)
     {
         var compiler = cross.CreateHLSLCompiler(File.ReadAllBytes(path));
