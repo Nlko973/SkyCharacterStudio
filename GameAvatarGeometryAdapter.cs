@@ -3,6 +3,7 @@ using HelixToolkit;
 using HelixToolkit.Maths;
 using HelixToolkit.SharpDX;
 using SkyModel.Core.Models;
+using WpfPoint3DCollection = System.Windows.Media.Media3D.Point3DCollection;
 using WpfTransform3D = System.Windows.Media.Media3D.Transform3D;
 
 namespace SkyCharacterStudio;
@@ -17,7 +18,7 @@ internal static class GameAvatarGeometryAdapter
     public static MeshGeometry3D Create(
         MeshData data,
         WpfTransform3D? itemTransform = null,
-        System.Windows.Media.Media3D.Point3DCollection? posedPositions = null)
+        WpfPoint3DCollection? posedPositions = null)
     {
         var count = data.Vertices.Count;
         var geometry = new MeshGeometry3D
@@ -29,16 +30,13 @@ internal static class GameAvatarGeometryAdapter
             TextureCoordinates = new Vector2Collection(count),
             Colors = new Color4Collection(count),
             TriangleIndices = new IntCollection(data.Indices.Count * 3),
+            PreDefinedVertexCount = count,
         };
 
         for (var i = 0; i < count; i++)
         {
-            var (x, y, z) = data.Vertices[i];
-            var position = posedPositions is { Count: > 0 } && posedPositions.Count == count
-                ? posedPositions[i]
-                : new System.Windows.Media.Media3D.Point3D(-x, y, -z);
-            if (itemTransform is not null) position = itemTransform.Transform(position);
-            geometry.Positions.Add(new Vector3((float)position.X, (float)position.Y, (float)position.Z));
+            geometry.Positions.Add(default);
+            geometry.Normals.Add(default);
         }
 
         foreach (var (a, b, c) in data.Indices)
@@ -49,24 +47,8 @@ internal static class GameAvatarGeometryAdapter
             geometry.TriangleIndices.Add(c);
         }
 
-        var normals = new Vector3[count];
-        for (var i = 0; i + 2 < geometry.TriangleIndices.Count; i += 3)
-        {
-            var a = geometry.TriangleIndices[i];
-            var b = geometry.TriangleIndices[i + 1];
-            var c = geometry.TriangleIndices[i + 2];
-            var normal = Vector3.Cross(geometry.Positions[b] - geometry.Positions[a], geometry.Positions[c] - geometry.Positions[a]);
-            normals[a] += normal;
-            normals[b] += normal;
-            normals[c] += normal;
-        }
-
         for (var i = 0; i < count; i++)
         {
-            var normal = normals[i];
-            if (normal.LengthSquared() > 1e-12f) normal = Vector3.Normalize(normal);
-            geometry.Normals.Add(normal);
-
             var uv0 = At(data.Uv0, i);
             var uv1 = At(data.Uv1, i);
             var uv2 = At(data.Uv2, i);
@@ -89,7 +71,41 @@ internal static class GameAvatarGeometryAdapter
             }
         }
 
+        UpdatePose(geometry, data, itemTransform, posedPositions);
         return geometry;
+    }
+
+    public static void UpdatePose(MeshGeometry3D geometry, MeshData data, WpfTransform3D? itemTransform,
+        WpfPoint3DCollection? posedPositions)
+    {
+        var positions = geometry.Positions!;
+        var normals = geometry.Normals!;
+        var usePose = posedPositions?.Count == positions.Count;
+        for (var i = 0; i < positions.Count; i++)
+        {
+            var (x, y, z) = data.Vertices[i];
+            var position = usePose ? posedPositions![i] : new System.Windows.Media.Media3D.Point3D(-x, y, -z);
+            if (itemTransform is not null) position = itemTransform.Transform(position);
+            positions[i] = new Vector3((float)position.X, (float)position.Y, (float)position.Z);
+            normals[i] = default;
+        }
+
+        var indices = geometry.TriangleIndices!;
+        for (var i = 0; i + 2 < indices.Count; i += 3)
+        {
+            var a = indices[i];
+            var b = indices[i + 1];
+            var c = indices[i + 2];
+            var normal = Vector3.Cross(positions[b] - positions[a], positions[c] - positions[a]);
+            normals[a] += normal;
+            normals[b] += normal;
+            normals[c] += normal;
+        }
+        for (var i = 0; i < normals.Count; i++)
+            if (normals[i].LengthSquared() > 1e-12f) normals[i] = Vector3.Normalize(normals[i]);
+
+        geometry.UpdateBounds();
+        geometry.UpdateVertices();
     }
 
     private static (float U, float V) At(IReadOnlyList<(float U, float V)> values, int index) =>

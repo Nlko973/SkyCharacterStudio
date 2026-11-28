@@ -63,6 +63,7 @@ public partial class MainWindow : Window
     private readonly List<GameAvatarMaterialCore> _avatarMaterials = [];
     private readonly List<AnimatedMeshBinding> _animatedMeshes = [];
     private readonly List<AnimatedPropBinding> _animatedProps = [];
+    private readonly List<AnimatedAvatarBinding> _animatedAvatars = [];
     private List<AnimationSegmentOption> _animationSegments = [];
     private SkyAnimationClip? _activeAnimation;
     private bool _isPosePlaying;
@@ -644,15 +645,13 @@ public partial class MainWindow : Window
     private void ApplyTextureRenderMode()
     {
         Interlocked.Increment(ref _shaderLoadRevision);
-        if (!_viewModel.UseExperimentalShaderRenderer || _isPosePlaying)
+        if (!_viewModel.UseExperimentalShaderRenderer)
         {
             GameShaderViewport.Visibility = Visibility.Collapsed;
             Viewport.Visibility = Visibility.Visible;
             if (_activeAnimation is not null && _viewModel.SceneParts.Count > 0)
                 RenderAnimationFrame((int)Math.Round(AnimationFrameSlider.Value));
-            _viewModel.ShaderStatus = _isPosePlaying && _viewModel.UseExperimentalShaderRenderer
-                ? "Playing animations use the legacy preview to preserve the animated geometry and cape."
-                : "Legacy texture preview selected.";
+            _viewModel.ShaderStatus = "Legacy texture preview selected.";
             return;
         }
 
@@ -763,7 +762,6 @@ public partial class MainWindow : Window
         _activeAnimation = selected.Clip;
         _isPosePlaying = false;
         RefreshAnimationAvailability();
-        UseAnimatedPreviewViewport();
         AnimationFrameSlider.Maximum = Math.Max(0, selected.Clip.FrameCount - 1);
         AnimationFrameSlider.Value = 0;
         RenderAnimationFrame(0);
@@ -855,7 +853,6 @@ public partial class MainWindow : Window
     private void AnimationPlay_Click(object sender, RoutedEventArgs e)
     {
         if (_activeAnimation is not { FrameCount: > 1 }) return;
-        UseAnimatedPreviewViewport();
         _isPosePlaying = !_isPosePlaying;
         UpdateAnimationControlText();
     }
@@ -865,24 +862,13 @@ public partial class MainWindow : Window
         var frame = (int)Math.Round(e.NewValue);
         AnimationFrameText.Text = $"{_viewModel.UiText["frame"]} {frame}";
         if (_activeAnimation is not null && (_animatedMeshes.Count > 0 || _animatedProps.Count > 0))
-        {
-            UseAnimatedPreviewViewport();
             RenderAnimationFrame(frame);
-        }
     }
 
     private void UpdateAnimationControlText()
     {
         AnimationPlayButton.Content = _viewModel.UiText[_isPosePlaying ? "pause" : "play"];
         AnimationFrameText.Text = $"{_viewModel.UiText["frame"]} {(int)Math.Round(AnimationFrameSlider.Value)}";
-    }
-
-    private void UseAnimatedPreviewViewport()
-    {
-        if (GameShaderViewport.Visibility != Visibility.Visible) return;
-        GameShaderViewport.Visibility = Visibility.Collapsed;
-        Viewport.Visibility = Visibility.Visible;
-        _viewModel.ShaderStatus = "Using the textured CPU preview so the selected animation can be applied to the full outfit.";
     }
 
     private bool CanAnimate(SkyAnimationClip? clip)
@@ -916,13 +902,11 @@ public partial class MainWindow : Window
 
     private async Task PrepareSelectedGameShaderAsync()
     {
-        if (!ExperimentalShaderRendererApproved() || _isPosePlaying)
+        if (!ExperimentalShaderRendererApproved())
         {
             GameShaderViewport.Visibility = Visibility.Collapsed;
             Viewport.Visibility = Visibility.Visible;
             _viewModel.ShaderStatus = "Откат: SPIR-V shader renderer не прошёл визуальную проверку; используется прежний текстурный preview.";
-            if (_isPosePlaying)
-                _viewModel.ShaderStatus = "Playing animations use the legacy preview to preserve the animated geometry and cape.";
             return;
         }
 
@@ -957,6 +941,7 @@ public partial class MainWindow : Window
             GameShaderViewport.EffectsManager = _gameEffectsManager;
             GameShaderMeshVisual.Children.Clear();
             _avatarMaterials.Clear();
+            _animatedAvatars.Clear();
             var bufferSummaries = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var textureNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var missingTextureNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -971,7 +956,8 @@ public partial class MainWindow : Window
                 var matrices = BuildAvatarShaderMatrices();
                 var textures = GameAvatarTextureLoader.LoadForItem(partItem);
                 var buffers = GameAvatarUniformBuffers.Create(shader, values, matrices);
-                var posedPositions = _animatedMeshes.FirstOrDefault(binding => ReferenceEquals(binding.Data, part.MeshData))?.Geometry.Positions;
+                var animatedMesh = _animatedMeshes.FirstOrDefault(binding => ReferenceEquals(binding.Data, part.MeshData));
+                var animatedProp = _animatedProps.FirstOrDefault(binding => ReferenceEquals(binding.Data, part.MeshData));
                 foreach (var field in shader.UniformBlocks.SelectMany(block => block.Fields))
                 {
                     if (field.Name.Contains("Dye", StringComparison.OrdinalIgnoreCase)) dyeUniformNames.Add(field.Name);
@@ -986,12 +972,17 @@ public partial class MainWindow : Window
                     if (!textures.ContainsKey(binding.Name) && binding.Name != "u_probeCube") missingTextureNames.Add($"{shader.ShaderName}:{binding.Name}");
                 var materialCore = new GameAvatarMaterialCore(shader, values, matrices, textures);
                 _avatarMaterials.Add(materialCore);
+                var transform = animatedProp?.Model.Transform ?? BuildPartTransform(part, parts, bodyBounds);
+                var geometry = GameAvatarGeometryAdapter.Create(part.MeshData, transform, animatedMesh?.Geometry.Positions);
+                geometry.IsDynamic = animatedMesh is not null || animatedProp is not null;
+                if (geometry.IsDynamic)
+                    _animatedAvatars.Add(new AnimatedAvatarBinding(part.MeshData, geometry, animatedMesh, animatedProp, transform));
                 var avatarModel = new HelixToolkit.Wpf.SharpDX.MeshGeometryModel3D
                 {
                     // The game Avatar shader consumes object-space positions and this
                     // viewport supplies identity u_model. Bake the OutfitDefs attachment
                     // transform into the geometry so SPIR-V and WPF previews agree.
-                    Geometry = GameAvatarGeometryAdapter.Create(part.MeshData, BuildPartTransform(part, parts, bodyBounds), posedPositions),
+                    Geometry = geometry,
                     Material = new GameAvatarMaterial(materialCore),
                     IsTransparent = GameAvatarEffectsManager.IsBlendedAvatarShader(shader),
                     IsThrowingShadow = false,
@@ -1116,6 +1107,7 @@ public partial class MainWindow : Window
         _scrollingTextures.Clear();
         _animatedMeshes.Clear();
         _animatedProps.Clear();
+        _animatedAvatars.Clear();
         var bodyBounds = ComputeBodyBounds(parts);
         var group = new Model3DGroup();
         var allPositions = new Point3DCollection();
@@ -1161,7 +1153,7 @@ public partial class MainWindow : Window
             var model = new GeometryModel3D(mesh, material) { BackMaterial = material, Transform = transform };
             group.Children.Add(model);
             if (isProp && HasItemAnimation(part.Item.Definition))
-                _animatedProps.Add(new AnimatedPropBinding(part.Item.Definition, model, transform));
+                _animatedProps.Add(new AnimatedPropBinding(data, part.Item.Definition, model, transform));
             if (data.EmbeddedSkeleton is { Count: > 0 } && data.BoneWeights.Count == mesh.Positions.Count)
                 _animatedMeshes.Add(new AnimatedMeshBinding(data, mesh));
         }
@@ -1354,6 +1346,11 @@ public partial class MainWindow : Window
                 worldTransform *= Matrix4x4.CreateScale(1, 0.84f, 1) * Matrix4x4.CreateTranslation(0, -2, 0);
             prop.Model.Transform = new MatrixTransform3D(ToWpfMatrix(worldTransform));
         }
+
+        if (GameShaderViewport.Visibility == Visibility.Visible)
+            foreach (var avatar in _animatedAvatars)
+                GameAvatarGeometryAdapter.UpdatePose(avatar.Geometry, avatar.Data,
+                    avatar.Prop?.Model.Transform ?? avatar.InitialTransform, avatar.Mesh?.Geometry.Positions);
     }
 
     private static Matrix3D ToWpfMatrix(Matrix4x4 matrix) => new(
@@ -1363,7 +1360,9 @@ public partial class MainWindow : Window
         matrix.M41, matrix.M42, matrix.M43, matrix.M44);
 
     private sealed record AnimatedMeshBinding(MeshData Data, MeshGeometry3D Geometry);
-    private sealed record AnimatedPropBinding(OutfitDefinition Definition, GeometryModel3D Model, Transform3D StowedTransform);
+    private sealed record AnimatedPropBinding(MeshData Data, OutfitDefinition Definition, GeometryModel3D Model, Transform3D StowedTransform);
+    private sealed record AnimatedAvatarBinding(MeshData Data, HelixToolkit.SharpDX.MeshGeometry3D Geometry,
+        AnimatedMeshBinding? Mesh, AnimatedPropBinding? Prop, Transform3D InitialTransform);
 
     private static bool HasItemAnimation(OutfitDefinition definition) =>
         !string.IsNullOrWhiteSpace(definition.IdleAnim)
