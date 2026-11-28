@@ -15,6 +15,10 @@ namespace SkyCharacterStudio;
 /// </summary>
 internal static class GameAvatarGeometryAdapter
 {
+    // Sky scales the animated root basis by this factor before updating the rig.
+    public const float MeshToWorldScale = 0.07f;
+    public static readonly Matrix4x4 NativeModelMatrix = Matrix4x4.CreateScale(MeshToWorldScale);
+
     public static MeshGeometry3D Create(
         MeshData data,
         WpfTransform3D? itemTransform = null,

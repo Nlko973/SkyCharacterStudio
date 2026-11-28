@@ -73,6 +73,10 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        var avatarScale = GameAvatarGeometryAdapter.MeshToWorldScale;
+        GameShaderMeshVisual.Transform = new ScaleTransform3D(avatarScale, avatarScale, avatarScale);
+        GameShaderCamera.NearPlaneDistance *= avatarScale;
+        GameShaderCamera.FarPlaneDistance *= avatarScale;
         DataContext = _viewModel;
         ApplyTheme(_viewModel.SelectedTheme);
         LoadSceneBackground();
@@ -979,9 +983,8 @@ public partial class MainWindow : Window
                     _animatedAvatars.Add(new AnimatedAvatarBinding(part.MeshData, geometry, animatedMesh, animatedProp, transform));
                 var avatarModel = new HelixToolkit.Wpf.SharpDX.MeshGeometryModel3D
                 {
-                    // The game Avatar shader consumes object-space positions and this
-                    // viewport supplies identity u_model. Bake the OutfitDefs attachment
-                    // transform into the geometry so SPIR-V and WPF previews agree.
+                    // Keep attachment transforms in authored units. The Avatar
+                    // model matrix converts the assembled rig to world units.
                     Geometry = geometry,
                     Material = new GameAvatarMaterial(materialCore),
                     IsTransparent = GameAvatarEffectsManager.IsBlendedAvatarShader(shader),
@@ -996,10 +999,7 @@ public partial class MainWindow : Window
                 || name.Contains("u_lightCSTex", StringComparison.OrdinalIgnoreCase)).ToArray();
             if (missingEnvironmentMaps.Length > 0)
                 throw new InvalidOperationException($"Required game lighting maps are missing ({string.Join(", ", missingEnvironmentMaps)}); using the opaque textured preview.");
-            GameShaderCamera.Position = Camera.Position;
-            GameShaderCamera.LookDirection = Camera.LookDirection;
-            GameShaderCamera.UpDirection = Camera.UpDirection;
-            GameShaderCamera.FieldOfView = Camera.FieldOfView;
+            UpdateGameShaderCamera();
             Interlocked.Exchange(ref GameAvatarMaterialVariable.ResourceBindCount, 0);
             Interlocked.Exchange(ref GameAvatarMaterialVariable.DrawCallCount, 0);
             Interlocked.Exchange(ref GameAvatarMaterialVariable.MaterialVariableCount, 0);
@@ -1689,11 +1689,15 @@ public partial class MainWindow : Window
     {
         var width = Math.Max(1, Viewport.ActualWidth);
         var height = Math.Max(1, Viewport.ActualHeight);
-        var eye = new Vector3((float)Camera.Position.X, (float)Camera.Position.Y, (float)Camera.Position.Z);
-        var target = new Vector3((float)(Camera.Position.X + Camera.LookDirection.X), (float)(Camera.Position.Y + Camera.LookDirection.Y), (float)(Camera.Position.Z + Camera.LookDirection.Z));
-        var up = new Vector3((float)Camera.UpDirection.X, (float)Camera.UpDirection.Y, (float)Camera.UpDirection.Z);
+        var position = GameShaderCamera.Position;
+        var look = GameShaderCamera.LookDirection;
+        var eye = new Vector3((float)position.X, (float)position.Y, (float)position.Z);
+        var target = eye + new Vector3((float)look.X, (float)look.Y, (float)look.Z);
+        var upDirection = GameShaderCamera.UpDirection;
+        var up = new Vector3((float)upDirection.X, (float)upDirection.Y, (float)upDirection.Z);
         var view = Matrix4x4.CreateLookAt(eye, target, up);
-        var projection = Matrix4x4.CreatePerspectiveFieldOfView((float)(Camera.FieldOfView * Math.PI / 180), (float)(width / height), 0.01f, 10000f);
+        var projection = Matrix4x4.CreatePerspectiveFieldOfView((float)(GameShaderCamera.FieldOfView * Math.PI / 180),
+            (float)(width / height), (float)GameShaderCamera.NearPlaneDistance, (float)GameShaderCamera.FarPlaneDistance);
         var viewProjection = view * projection;
         Matrix4x4.Invert(viewProjection, out var inverseViewProjection);
         return new Dictionary<string, Matrix4x4>(StringComparer.OrdinalIgnoreCase)
@@ -1702,7 +1706,7 @@ public partial class MainWindow : Window
             // multiplies row vectors (mul(position, matrix)). System.Numerics
             // builds the same row-vector matrices, so transposing here moved
             // every vertex outside the clip volume and produced a blank frame.
-            ["u_model"] = Matrix4x4.Identity,
+            ["u_model"] = GameAvatarGeometryAdapter.NativeModelMatrix,
             ["u_view"] = view,
             ["u_proj"] = projection,
             ["u_viewProj"] = viewProjection,
@@ -1769,14 +1773,22 @@ public partial class MainWindow : Window
         Camera.UpDirection = new Vector3D(0, 1, 0);
         if (GameShaderCamera is not null)
         {
-            GameShaderCamera.Position = Camera.Position;
-            GameShaderCamera.LookDirection = Camera.LookDirection;
-            GameShaderCamera.UpDirection = Camera.UpDirection;
+            UpdateGameShaderCamera();
             if (_avatarMaterials.Count > 0)
             {
                 var matrices = BuildAvatarShaderMatrices();
                 foreach (var material in _avatarMaterials) material.UpdateMatrices(matrices);
             }
         }
+    }
+
+    private void UpdateGameShaderCamera()
+    {
+        var scale = GameAvatarGeometryAdapter.MeshToWorldScale;
+        var position = Camera.Position;
+        GameShaderCamera.Position = new Point3D(position.X * scale, position.Y * scale, position.Z * scale);
+        GameShaderCamera.LookDirection = Camera.LookDirection * scale;
+        GameShaderCamera.UpDirection = Camera.UpDirection;
+        GameShaderCamera.FieldOfView = Camera.FieldOfView;
     }
 }

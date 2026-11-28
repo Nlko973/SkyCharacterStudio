@@ -157,7 +157,7 @@ internal sealed class GameAvatarMaterialVariable : MaterialVariable
         Matrix4x4.Invert(viewProjection, out var inverseViewProjection);
         _material.UpdateMatrices(new Dictionary<string, Matrix4x4>(StringComparer.OrdinalIgnoreCase)
         {
-            ["u_model"] = Matrix4x4.Identity,
+            ["u_model"] = GameAvatarGeometryAdapter.NativeModelMatrix,
             ["u_view"] = viewMatrix,
             ["u_proj"] = projection,
             ["u_viewProj"] = viewProjection,
