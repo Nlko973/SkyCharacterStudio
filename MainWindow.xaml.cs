@@ -60,7 +60,8 @@ public partial class MainWindow : Window
     private int _shaderLoadRevision;
     private GameAvatarEffectsManager? _gameEffectsManager;
     private readonly HashSet<WardrobeEntry> _dyeObservedItems = [];
-    private readonly List<GameAvatarMaterialCore> _avatarMaterials = [];
+    private readonly List<(WardrobeEntry Item, GameAvatarMaterialCore Material)> _avatarMaterials = [];
+    private readonly List<(OutfitPreviewPart Part, GeometryModel3D Model)> _texturedParts = [];
     private readonly List<AnimatedMeshBinding> _animatedMeshes = [];
     private readonly List<AnimatedPropBinding> _animatedProps = [];
     private readonly List<AnimatedAvatarBinding> _animatedAvatars = [];
@@ -97,7 +98,7 @@ public partial class MainWindow : Window
             foreach (var (transform, speed) in _scrollingTextures)
                 transform.X = (elapsed * speed) % 1.0;
             if (GameShaderViewport.Visibility == Visibility.Visible)
-                foreach (var material in _avatarMaterials)
+                foreach (var (_, material) in _avatarMaterials)
                     material.UpdateAnimatedValues((float)elapsed, delta);
             if (_isPosePlaying && _activeAnimation is { FrameCount: > 1 })
             {
@@ -639,6 +640,7 @@ public partial class MainWindow : Window
             else
             {
                 MeshVisual.Content = null;
+                _texturedParts.Clear();
                 EmptyState.Visibility = Visibility.Visible;
                 ObserveDyeItems(_viewModel.SelectedItem is null ? [] : [_viewModel.SelectedItem]);
                 _ = PrepareSelectedGameShaderAsync();
@@ -664,21 +666,26 @@ public partial class MainWindow : Window
 
     private void SelectedItemDyeChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(WardrobeEntry.SelectedPrimaryMainDye)
-            or nameof(WardrobeEntry.SelectedPrimaryBlendDye)
-            or nameof(WardrobeEntry.SelectedSecondaryMainDye)
-            or nameof(WardrobeEntry.SelectedSecondaryBlendDye))
-        {
-            if (_viewModel.SceneParts.Count > 0) ShowMeshes(_viewModel.SceneParts);
-            _ = RefreshDyePreviewAsync();
-        }
-    }
+        if (sender is not WardrobeEntry item ||
+            e.PropertyName is not (nameof(WardrobeEntry.PrimaryDyeColorDefinition)
+                or nameof(WardrobeEntry.SecondaryDyeColorDefinition))) return;
 
-    private async Task RefreshDyePreviewAsync()
-    {
-        await PrepareSelectedGameShaderAsync();
-        if (Viewport.Visibility == Visibility.Visible)
-            _viewModel.ShaderStatus = "Dye choices are saved. The preview applies game mask channels only for AvatarCham items with matching diffuse/mask UVs; unsupported materials keep their original colors.";
+        var values = BuildAvatarDyeValues(item);
+        ApplyAvatarShaderOverrides(item, values, existingOnly: true);
+        foreach (var (partItem, material) in _avatarMaterials)
+            if (ReferenceEquals(item, partItem))
+                material.UpdateValues(values);
+
+        foreach (var (part, model) in _texturedParts)
+        {
+            if (!ReferenceEquals(item, part.Item)) continue;
+            if (model.Material is MaterialGroup { Children: [DiffuseMaterial { Brush: ImageBrush { RelativeTransform: TranslateTransform scroll } }] })
+                _scrollingTextures.Remove(scroll);
+            var material = BuildItemMaterial(item, part.MeshData);
+            model.Material = model.BackMaterial = material;
+        }
+        if (GameShaderViewport.Visibility == Visibility.Visible)
+            GameShaderViewport.InvalidateRender();
     }
 
     private void LoadAnimationPacks(string installPath)
@@ -975,7 +982,7 @@ public partial class MainWindow : Window
                 foreach (var binding in shader.Bindings.Where(binding => binding.ResourceType.Contains("texture", StringComparison.OrdinalIgnoreCase)))
                     if (!textures.ContainsKey(binding.Name) && binding.Name != "u_probeCube") missingTextureNames.Add($"{shader.ShaderName}:{binding.Name}");
                 var materialCore = new GameAvatarMaterialCore(shader, values, matrices, textures);
-                _avatarMaterials.Add(materialCore);
+                _avatarMaterials.Add((partItem, materialCore));
                 var transform = animatedProp?.Model.Transform ?? BuildPartTransform(part, parts, bodyBounds);
                 var geometry = GameAvatarGeometryAdapter.Create(part.MeshData, transform, animatedMesh?.Geometry.Positions);
                 geometry.IsDynamic = animatedMesh is not null || animatedProp is not null;
@@ -1105,6 +1112,7 @@ public partial class MainWindow : Window
     private void ShowMeshes(IReadOnlyList<OutfitPreviewPart> parts)
     {
         _scrollingTextures.Clear();
+        _texturedParts.Clear();
         _animatedMeshes.Clear();
         _animatedProps.Clear();
         _animatedAvatars.Clear();
@@ -1152,6 +1160,7 @@ public partial class MainWindow : Window
             var material = BuildItemMaterial(part.Item, data);
             var model = new GeometryModel3D(mesh, material) { BackMaterial = material, Transform = transform };
             group.Children.Add(model);
+            _texturedParts.Add((part, model));
             if (isProp && HasItemAnimation(part.Item.Definition))
                 _animatedProps.Add(new AnimatedPropBinding(data, part.Item.Definition, model, transform));
             if (data.EmbeddedSkeleton is { Count: > 0 } && data.BoneWeights.Count == mesh.Positions.Count)
@@ -1565,17 +1574,15 @@ public partial class MainWindow : Window
         && Math.Abs(offset[0] - 1) < .0001
         && Math.Abs(offset[2]) < .0001;
 
-    private IReadOnlyDictionary<string, Vector4> BuildAvatarShaderValues(WardrobeEntry item)
+    private static Dictionary<string, Vector4> BuildAvatarDyeValues(WardrobeEntry item)
     {
         // DyeColorDefs records encode each game's main/blend pair as one HSV
         // result. Sky.exe supplies the resolved RGB colors through dynamic
         // u_primaryDyeColor/u_secondaryDyeColor shader parameters.
         var primary = ResolveAvatarDyeChannel(item, item.Definition.DyeablePrimary, item.PrimaryDyeColorDefinition, item.Definition.PrimaryDyeHsv);
         var secondary = ResolveAvatarDyeChannel(item, item.Definition.DyeableSecondary, item.SecondaryDyeColorDefinition, item.Definition.SecondaryDyeHsv);
-        var values = new Dictionary<string, Vector4>(StringComparer.OrdinalIgnoreCase)
+        return new Dictionary<string, Vector4>(StringComparer.OrdinalIgnoreCase)
         {
-            ["u_diffuseColor"] = Vector4.One,
-            ["u_subsurfaceColor"] = new Vector4(0.32f, 0.24f, 0.20f, 1),
             // These reflected color members are what the compiled Avatar shader
             // actually samples for its primary and secondary mask channels.
             ["u_outfitColor0"] = primary.Color,
@@ -1588,6 +1595,15 @@ public partial class MainWindow : Window
             ["u_secondaryDyeHighlight"] = Vector4.Zero,
             ["u_primaryDyeIsDefault"] = new Vector4(primary.IsDefault),
             ["u_secondaryDyeIsDefault"] = new Vector4(secondary.IsDefault),
+        };
+    }
+
+    private IReadOnlyDictionary<string, Vector4> BuildAvatarShaderValues(WardrobeEntry item)
+    {
+        var values = new Dictionary<string, Vector4>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["u_diffuseColor"] = Vector4.One,
+            ["u_subsurfaceColor"] = new Vector4(0.32f, 0.24f, 0.20f, 1),
             ["u_probeExposure"] = new Vector4(1),
             ["u_normScale"] = new Vector4(item.Definition.NormalScale ?? 1),
             ["u_normIntensity"] = new Vector4(item.Definition.NormalIntensity ?? 1),
@@ -1605,13 +1621,21 @@ public partial class MainWindow : Window
             ["u_opacity"] = new Vector4(1),
             ["u_time"] = new Vector4((float)(DateTime.UtcNow - _animationEpoch).TotalSeconds),
         };
+        foreach (var (name, value) in BuildAvatarDyeValues(item))
+            values[name] = value;
         foreach (var (name, value) in GetAvatarLightingValues())
             values[name] = value;
+        ApplyAvatarShaderOverrides(item, values);
+        return values;
+    }
+
+    private static void ApplyAvatarShaderOverrides(WardrobeEntry item, Dictionary<string, Vector4> values, bool existingOnly = false)
+    {
         if (item.Definition.ShaderParams is { Floats.Count: > 0 } shaderParameters)
             foreach (var parameter in shaderParameters.Floats)
-                if (!string.IsNullOrWhiteSpace(parameter.Name) && float.IsFinite(parameter.Value))
+                if (!string.IsNullOrWhiteSpace(parameter.Name) && float.IsFinite(parameter.Value)
+                    && (!existingOnly || values.ContainsKey(parameter.Name)))
                     values[parameter.Name] = new Vector4(parameter.Value);
-        return values;
     }
 
     private IReadOnlyDictionary<string, Vector4> GetAvatarLightingValues()
@@ -1758,7 +1782,7 @@ public partial class MainWindow : Window
         KeySceneLight.Direction = new Vector3D(-Math.Sin(azimuth) * horizontal, -Math.Sin(elevation), -Math.Cos(azimuth) * horizontal);
         FillSceneLight.Direction = new Vector3D(Math.Sin(azimuth + Math.PI / 2) * horizontal, Math.Sin(elevation * 0.45), Math.Cos(azimuth + Math.PI / 2) * horizontal);
         var avatarLighting = GetAvatarLightingValues();
-        foreach (var material in _avatarMaterials) material.UpdateValues(avatarLighting);
+        foreach (var (_, material) in _avatarMaterials) material.UpdateValues(avatarLighting);
     }
 
     private static Color ScaleLight(Color source, double intensity) => Color.FromRgb(
@@ -1779,7 +1803,7 @@ public partial class MainWindow : Window
             if (_avatarMaterials.Count > 0)
             {
                 var matrices = BuildAvatarShaderMatrices();
-                foreach (var material in _avatarMaterials) material.UpdateMatrices(matrices);
+                foreach (var (_, material) in _avatarMaterials) material.UpdateMatrices(matrices);
             }
         }
     }
