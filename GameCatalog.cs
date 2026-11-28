@@ -36,6 +36,8 @@ public sealed record OutfitDefinition
     [JsonPropertyName("glitter_intensity")] public float? GlitterIntensity { get; init; }
     [JsonPropertyName("glitter_scale")] public float? GlitterScale { get; init; }
     [JsonPropertyName("glitter_size")] public float? GlitterSize { get; init; }
+    [JsonPropertyName("norm_scale")] public float? NormalScale { get; init; }
+    [JsonPropertyName("norm_intensity")] public float? NormalIntensity { get; init; }
     [JsonPropertyName("shader_params")] public ShaderParameterBlock? ShaderParams { get; init; }
     [JsonPropertyName("isOnesie")] public bool IsOnesie { get; init; }
     [JsonPropertyName("hairOffset")] public float[]? HairOffset { get; init; }
