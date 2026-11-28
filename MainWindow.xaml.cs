@@ -934,35 +934,30 @@ public partial class MainWindow : Window
         var revision = Interlocked.Increment(ref _shaderLoadRevision);
         var item = _viewModel.SelectedItem;
         var parts = _viewModel.SceneParts.Where(part => part.Item.MeshPath is not null).ToList();
-        if (parts.Count == 0 && item?.MeshPath is not null)
-        {
-            var meshData = await Task.Run(() => TgcMeshReader.ReadMesh(item.MeshPath));
-            if (revision != Volatile.Read(ref _shaderLoadRevision) || !ReferenceEquals(_viewModel.SelectedItem, item)) return;
-            parts.Add(new OutfitPreviewPart(item, meshData));
-        }
-        if (parts.Count == 0)
-        {
-            GameShaderViewport.Visibility = Visibility.Collapsed;
-            Viewport.Visibility = Visibility.Visible;
-            _viewModel.ShaderStatus = "Game Avatar shader sources are not loaded";
-            return;
-        }
-
-        var shaderName = parts.Count > 0 && string.IsNullOrWhiteSpace(parts[0].Item.Definition.Shader) ? "Avatar" : parts.FirstOrDefault()?.Item.Definition.Shader ?? "Avatar";
-        _viewModel.ShaderStatus = $"Preparing Sky Avatar shaders for {parts.Count} outfit meshes";
         try
         {
+            if (parts.Count == 0 && item?.MeshPath is not null)
+            {
+                var meshData = await Task.Run(() => TgcMeshReader.ReadMesh(item.MeshPath));
+                if (revision != Volatile.Read(ref _shaderLoadRevision) || !ReferenceEquals(_viewModel.SelectedItem, item)) return;
+                parts.Add(new OutfitPreviewPart(item, meshData));
+            }
+            if (parts.Count == 0)
+            {
+                GameShaderViewport.Visibility = Visibility.Collapsed;
+                Viewport.Visibility = Visibility.Visible;
+                _viewModel.ShaderStatus = "Game Avatar shader sources are not loaded";
+                return;
+            }
+            _viewModel.ShaderStatus = $"Preparing Sky Avatar shaders for {parts.Count} outfit meshes";
             var programs = await Task.Run(() => parts.Select(part => part.Item).Distinct()
                 .Select(partItem => (Item: partItem, Program: GameAvatarShaderCompiler.LoadForMesh(
                     partItem.MeshPath!, string.IsNullOrWhiteSpace(partItem.Definition.Shader) ? "Avatar" : partItem.Definition.Shader)))
                 .ToDictionary(pair => pair.Item, pair => pair.Program));
             if (revision != Volatile.Read(ref _shaderLoadRevision)) return;
-            var oldManager = _gameEffectsManager;
-            _gameEffectsManager = new GameAvatarEffectsManager(programs.Values.DistinctBy(program => program.ShaderName).ToArray());
-            GameShaderViewport.EffectsManager = _gameEffectsManager;
-            GameShaderMeshVisual.Children.Clear();
-            _avatarMaterials.Clear();
-            _animatedAvatars.Clear();
+            var materials = new List<(OutfitPreviewPart Part, GameAvatarMaterialCore Material)>(parts.Count);
+            var models = new List<HelixToolkit.Wpf.SharpDX.MeshGeometryModel3D>(parts.Count);
+            var animatedAvatars = new List<AnimatedAvatarBinding>();
             var bufferSummaries = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var textureNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var missingTextureNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -992,12 +987,12 @@ public partial class MainWindow : Window
                 foreach (var binding in shader.Bindings.Where(binding => binding.ResourceType.Contains("texture", StringComparison.OrdinalIgnoreCase)))
                     if (!textures.ContainsKey(binding.Name) && binding.Name != "u_probeCube") missingTextureNames.Add($"{shader.ShaderName}:{binding.Name}");
                 var materialCore = new GameAvatarMaterialCore(shader, values, matrices, textures);
-                _avatarMaterials.Add((part, materialCore));
+                materials.Add((part, materialCore));
                 var transform = animatedProp?.Model.Transform ?? BuildPartTransform(part, parts, bodyBounds);
                 var geometry = GameAvatarGeometryAdapter.Create(part.MeshData, transform, animatedMesh?.Geometry.Positions);
                 geometry.IsDynamic = animatedMesh is not null || animatedProp is not null;
                 if (geometry.IsDynamic)
-                    _animatedAvatars.Add(new AnimatedAvatarBinding(part.MeshData, geometry, animatedMesh, animatedProp, transform));
+                    animatedAvatars.Add(new AnimatedAvatarBinding(part.MeshData, geometry, animatedMesh, animatedProp, transform));
                 var avatarModel = new HelixToolkit.Wpf.SharpDX.MeshGeometryModel3D
                 {
                     // Keep attachment transforms in authored units. The Avatar
@@ -1008,7 +1003,7 @@ public partial class MainWindow : Window
                     IsThrowingShadow = false,
                     EnableViewFrustumCheck = false,
                 };
-                GameShaderMeshVisual.Children.Add(avatarModel);
+                models.Add(avatarModel);
             }
             var missingEnvironmentMaps = missingTextureNames.Where(name =>
                 name.Contains("u_probeCube", StringComparison.OrdinalIgnoreCase)
@@ -1016,13 +1011,31 @@ public partial class MainWindow : Window
                 || name.Contains("u_lightCSTex", StringComparison.OrdinalIgnoreCase)).ToArray();
             if (missingEnvironmentMaps.Length > 0)
                 throw new InvalidOperationException($"Required game lighting maps are missing ({string.Join(", ", missingEnvironmentMaps)}); using the opaque textured preview.");
+
+            var nextManager = new GameAvatarEffectsManager(programs.Values.DistinctBy(program => program.ShaderName).ToArray());
+            var oldManager = _gameEffectsManager;
+            _gameEffectsManager = nextManager;
+            try
+            {
+                GameShaderMeshVisual.Children.Clear();
+                GameShaderViewport.EffectsManager = nextManager;
+                Interlocked.Exchange(ref GameAvatarMaterialVariable.ResourceBindCount, 0);
+                Interlocked.Exchange(ref GameAvatarMaterialVariable.DrawCallCount, 0);
+                Interlocked.Exchange(ref GameAvatarMaterialVariable.MaterialVariableCount, 0);
+                foreach (var model in models)
+                    GameShaderMeshVisual.Children.Add(model);
+                _avatarMaterials.Clear();
+                _avatarMaterials.AddRange(materials);
+                _animatedAvatars.Clear();
+                _animatedAvatars.AddRange(animatedAvatars);
+            }
+            finally
+            {
+                oldManager?.Dispose();
+            }
             UpdateGameShaderCamera();
-            Interlocked.Exchange(ref GameAvatarMaterialVariable.ResourceBindCount, 0);
-            Interlocked.Exchange(ref GameAvatarMaterialVariable.DrawCallCount, 0);
-            Interlocked.Exchange(ref GameAvatarMaterialVariable.MaterialVariableCount, 0);
             Viewport.Visibility = Visibility.Collapsed;
             GameShaderViewport.Visibility = Visibility.Visible;
-            oldManager?.Dispose();
             VerifyShaderFrameAfterRender(revision);
             var dyeStatus = dyeColorTargets.Contains("u_primaryDyeColor") && dyeColorTargets.Contains("u_secondaryDyeColor")
                 ? $"Dynamic primary/secondary dye colors are reflected; dye masks use {string.Join(", ", dyeUniformNames)}."
@@ -1054,9 +1067,7 @@ public partial class MainWindow : Window
             if (revision != Volatile.Read(ref _shaderLoadRevision) || GameShaderViewport.Visibility != Visibility.Visible) return;
             try
             {
-                // Successful shader compilation only proves that bytecode is
-                // accepted. Check the rendered frame before hiding the known
-                // WPF mesh view; a blank D3D frame must never leave an empty scene.
+                // Check that the active Direct3D viewport drew Avatar fragments.
                 // Capture the live backbuffer at its arranged size. Resizing the
                 // swap chain immediately before inspection can return an empty
                 // capture on some DXGI drivers even though the visible viewport
@@ -1064,16 +1075,9 @@ public partial class MainWindow : Window
                 var frame = HelixToolkit.Wpf.SharpDX.ViewportExtensions.RenderBitmap(GameShaderViewport)
                     ?? throw new InvalidOperationException("The Direct3D viewport returned no frame.");
                 var bgra = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
-                var stride = bgra.PixelWidth * 4;
-                var pixels = new byte[stride * bgra.PixelHeight];
-                bgra.CopyPixels(pixels, stride, 0);
-                var changedPixels = 0;
-                for (var offset = 0; offset + 3 < pixels.Length; offset += 4)
-                {
-                    var difference = Math.Abs(pixels[offset] - 26) + Math.Abs(pixels[offset + 1] - 18) + Math.Abs(pixels[offset + 2] - 16);
-                    if (difference > 36) changedPixels++;
-                }
-                if (changedPixels >= 300) return;
+                var changedPixels = CountShaderForegroundPixels(bgra, GameShaderViewport.BackgroundColor);
+                var drawCalls = Volatile.Read(ref GameAvatarMaterialVariable.DrawCallCount);
+                if (drawCalls > 0 && changedPixels > 0) return;
                 var diagnosticDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SkyCharacterStudio");
                 Directory.CreateDirectory(diagnosticDirectory);
                 var diagnosticPath = Path.Combine(diagnosticDirectory, "shader-frame-diagnostic.png");
@@ -1082,7 +1086,7 @@ public partial class MainWindow : Window
                 using (var stream = File.Create(diagnosticPath)) encoder.Save(stream);
                 var renderHost = GameShaderViewport.RenderHost;
                 var hostState = renderHost is null ? "no render host" : $"rendering={renderHost.IsRendering}, size={renderHost.ActualWidth:0}x{renderHost.ActualHeight:0}";
-                var rendererCounts = $"parts {GameShaderMeshVisual.Children.Count}, materials {Volatile.Read(ref GameAvatarMaterialVariable.MaterialVariableCount)}, resource binds {Volatile.Read(ref GameAvatarMaterialVariable.ResourceBindCount)}, draw calls {Volatile.Read(ref GameAvatarMaterialVariable.DrawCallCount)}; {hostState}";
+                var rendererCounts = $"parts {GameShaderMeshVisual.Children.Count}, materials {Volatile.Read(ref GameAvatarMaterialVariable.MaterialVariableCount)}, resource binds {Volatile.Read(ref GameAvatarMaterialVariable.ResourceBindCount)}, draw calls {drawCalls}; {hostState}";
                 GameShaderViewport.Visibility = Visibility.Collapsed;
                 Viewport.Visibility = Visibility.Visible;
                 _viewModel.ShaderStatus = $"Game shader frame had only {changedPixels} non-background pixels ({rendererCounts}); showing the textured 3D preview. GPU capture: {diagnosticPath}";
@@ -1095,6 +1099,20 @@ public partial class MainWindow : Window
             }
         };
         timer.Start();
+    }
+
+    private static int CountShaderForegroundPixels(BitmapSource bgra, Color background)
+    {
+        var stride = bgra.PixelWidth * 4;
+        var pixels = new byte[stride * bgra.PixelHeight];
+        bgra.CopyPixels(pixels, stride, 0);
+        var changedPixels = 0;
+        for (var offset = 0; offset < pixels.Length; offset += 4)
+            if (Math.Abs(pixels[offset] - background.B) > 1
+                || Math.Abs(pixels[offset + 1] - background.G) > 1
+                || Math.Abs(pixels[offset + 2] - background.R) > 1)
+                changedPixels++;
+        return changedPixels;
     }
 
     private static void ApplyTheme(string theme)
