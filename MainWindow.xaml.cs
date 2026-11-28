@@ -60,7 +60,7 @@ public partial class MainWindow : Window
     private int _shaderLoadRevision;
     private GameAvatarEffectsManager? _gameEffectsManager;
     private readonly HashSet<WardrobeEntry> _dyeObservedItems = [];
-    private readonly List<(WardrobeEntry Item, GameAvatarMaterialCore Material)> _avatarMaterials = [];
+    private readonly List<(OutfitPreviewPart Part, GameAvatarMaterialCore Material)> _avatarMaterials = [];
     private readonly List<(OutfitPreviewPart Part, GeometryModel3D Model)> _texturedParts = [];
     private readonly List<AnimatedMeshBinding> _animatedMeshes = [];
     private readonly List<AnimatedPropBinding> _animatedProps = [];
@@ -628,7 +628,7 @@ public partial class MainWindow : Window
         if (e.PropertyName == nameof(MainViewModel.TextureRenderMode)) ApplyTextureRenderMode();
         if (e.PropertyName == nameof(MainViewModel.SelectedItem))
         {
-            ObserveDyeItems(_viewModel.SceneParts.Select(part => part.Item).Append(_viewModel.SelectedItem));
+            ObserveDyeItems(_viewModel.SceneParts.Select(part => part.DyeSource).Append(_viewModel.SelectedItem));
             _ = PrepareSelectedGameShaderAsync();
         }
         if (e.PropertyName == nameof(MainViewModel.SceneParts))
@@ -637,7 +637,7 @@ public partial class MainWindow : Window
             {
                 ShowMeshes(_viewModel.SceneParts);
                 EmptyState.Visibility = Visibility.Collapsed;
-                ObserveDyeItems(_viewModel.SceneParts.Select(part => part.Item));
+                ObserveDyeItems(_viewModel.SceneParts.Select(part => part.DyeSource));
                 _ = PrepareSelectedGameShaderAsync();
             }
             else
@@ -678,18 +678,20 @@ public partial class MainWindow : Window
         if (sender is not WardrobeEntry item ||
             e.PropertyName != nameof(WardrobeEntry.SelectedDyePair)) return;
 
-        var values = BuildAvatarDyeValues(item);
-        ApplyAvatarShaderOverrides(item, values, existingOnly: true);
-        foreach (var (partItem, material) in _avatarMaterials)
-            if (ReferenceEquals(item, partItem))
-                material.UpdateValues(values);
+        foreach (var (part, material) in _avatarMaterials)
+        {
+            if (!ReferenceEquals(item, part.DyeSource)) continue;
+            var values = BuildAvatarDyeValues(item);
+            ApplyAvatarShaderOverrides(part.Item, values, existingOnly: true);
+            material.UpdateValues(values);
+        }
 
         foreach (var (part, model) in _texturedParts)
         {
-            if (!ReferenceEquals(item, part.Item)) continue;
+            if (!ReferenceEquals(item, part.DyeSource)) continue;
             if (model.Material is MaterialGroup { Children: [DiffuseMaterial { Brush: ImageBrush { RelativeTransform: TranslateTransform scroll } }] })
                 _scrollingTextures.Remove(scroll);
-            var material = BuildItemMaterial(item, part.MeshData);
+            var material = BuildItemMaterial(part);
             model.Material = model.BackMaterial = material;
         }
         if (GameShaderViewport.Visibility == Visibility.Visible)
@@ -971,7 +973,7 @@ public partial class MainWindow : Window
             {
                 var partItem = part.Item;
                 var shader = programs[partItem];
-                var values = BuildAvatarShaderValues(partItem);
+                var values = BuildAvatarShaderValues(part);
                 var matrices = BuildAvatarShaderMatrices();
                 var textures = GameAvatarTextureLoader.LoadForItem(partItem);
                 var buffers = GameAvatarUniformBuffers.Create(shader, values, matrices);
@@ -990,7 +992,7 @@ public partial class MainWindow : Window
                 foreach (var binding in shader.Bindings.Where(binding => binding.ResourceType.Contains("texture", StringComparison.OrdinalIgnoreCase)))
                     if (!textures.ContainsKey(binding.Name) && binding.Name != "u_probeCube") missingTextureNames.Add($"{shader.ShaderName}:{binding.Name}");
                 var materialCore = new GameAvatarMaterialCore(shader, values, matrices, textures);
-                _avatarMaterials.Add((partItem, materialCore));
+                _avatarMaterials.Add((part, materialCore));
                 var transform = animatedProp?.Model.Transform ?? BuildPartTransform(part, parts, bodyBounds);
                 var geometry = GameAvatarGeometryAdapter.Create(part.MeshData, transform, animatedMesh?.Geometry.Positions);
                 geometry.IsDynamic = animatedMesh is not null || animatedProp is not null;
@@ -1165,7 +1167,7 @@ public partial class MainWindow : Window
             }
             mesh.Normals = normalCollection;
 
-            var material = BuildItemMaterial(part.Item, data);
+            var material = BuildItemMaterial(part);
             var model = new GeometryModel3D(mesh, material) { BackMaterial = material, Transform = transform };
             group.Children.Add(model);
             _texturedParts.Add((part, model));
@@ -1392,8 +1394,9 @@ public partial class MainWindow : Window
             .Where(name => !string.IsNullOrWhiteSpace(name))
             .Any(name => clipName.Contains(name!, StringComparison.OrdinalIgnoreCase));
 
-    private Material BuildItemMaterial(WardrobeEntry item, MeshData meshData)
+    private Material BuildItemMaterial(OutfitPreviewPart part)
     {
+        var item = part.Item;
         var definition = item.Definition;
         var diffuseName = definition.DiffuseTexture;
         var resolvedMaterial = item.MeshPath is null ? null : SkyResourceResolver.ResolveMaterial(item.MeshPath);
@@ -1413,7 +1416,7 @@ public partial class MainWindow : Window
                 ?? SkyResourceResolver.FindTextureFile(item.MeshPath, resolvedMaterial?.MaskTex ?? string.Empty)
                 ?? SkyResourceResolver.FindTextureFile(item.MeshPath, resolvedMaterial?.Diffuse2Tex ?? string.Empty);
             if (maskPath is not null && GameTextureLoader.Load(maskPath) is BitmapSource maskBitmap)
-                texture = GameDyeTextureBaker.TryBake(item, meshData, diffuseBitmap, maskBitmap, diffuseIsRamp) ?? texture;
+                texture = GameDyeTextureBaker.TryBake(part, diffuseBitmap, maskBitmap, diffuseIsRamp) ?? texture;
         }
         Brush baseBrush;
         // Keep only the known fallback cases neutral; ordinary outfit ramps are
@@ -1606,8 +1609,9 @@ public partial class MainWindow : Window
         };
     }
 
-    private IReadOnlyDictionary<string, Vector4> BuildAvatarShaderValues(WardrobeEntry item)
+    private IReadOnlyDictionary<string, Vector4> BuildAvatarShaderValues(OutfitPreviewPart part)
     {
+        var item = part.Item;
         var values = new Dictionary<string, Vector4>(StringComparer.OrdinalIgnoreCase)
         {
             ["u_diffuseColor"] = Vector4.One,
@@ -1629,7 +1633,7 @@ public partial class MainWindow : Window
             ["u_opacity"] = new Vector4(1),
             ["u_time"] = new Vector4((float)(DateTime.UtcNow - _animationEpoch).TotalSeconds),
         };
-        foreach (var (name, value) in BuildAvatarDyeValues(item))
+        foreach (var (name, value) in BuildAvatarDyeValues(part.DyeSource))
             values[name] = value;
         foreach (var (name, value) in GetAvatarLightingValues())
             values[name] = value;

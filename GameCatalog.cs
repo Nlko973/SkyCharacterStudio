@@ -393,7 +393,10 @@ public static class GameColorMath
         (byte)Math.Clamp((int)MathF.Round(LinearToSrgb(value) * 255f), 0, 255);
 }
 
-public sealed record OutfitPreviewPart(WardrobeEntry Item, SkyModel.Core.Models.MeshData MeshData);
+public sealed record OutfitPreviewPart(WardrobeEntry Item, SkyModel.Core.Models.MeshData MeshData)
+{
+    public WardrobeEntry DyeSource { get; init; } = Item;
+}
 
 internal sealed class ScalarOrVectorConverter : JsonConverter<float[]>
 {

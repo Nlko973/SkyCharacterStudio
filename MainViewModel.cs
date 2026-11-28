@@ -686,7 +686,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     public async Task SaveCurrentOutfitAsync()
     {
-        var items = _equippedByType.Values.SelectMany(GetSlotParts)
+        var slotItems = _equippedByType.Values.ToArray();
+        var items = slotItems.SelectMany(GetSlotParts)
             .Where(item => item.MeshPath is not null).DistinctBy(item => item.Name).ToArray();
         if (items.Length == 0)
         {
@@ -694,6 +695,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
             return;
         }
 
+        var dyeChoices = slotItems.ToDictionary(item => item.Name, item => new SavedDyeChoices(
+            item.SelectedPrimaryMainDye?.Name, item.SelectedPrimaryBlendDye?.Name,
+            item.SelectedSecondaryMainDye?.Name, item.SelectedSecondaryBlendDye?.Name), StringComparer.OrdinalIgnoreCase);
         StatusText = "Creating saved look preview…";
         var preview = await Task.Run(() => MeshThumbnailProvider.GetOutfitThumbnail(items));
         if (preview is null)
@@ -711,9 +715,6 @@ public sealed class MainViewModel : INotifyPropertyChanged
             encoder.Frames.Add(BitmapFrame.Create(preview));
             using (var file = File.Create(previewPath)) encoder.Save(file);
             var itemNames = items.Select(item => item.Name).ToArray();
-            var dyeChoices = items.ToDictionary(item => item.Name, item => new SavedDyeChoices(
-                item.SelectedPrimaryMainDye?.Name, item.SelectedPrimaryBlendDye?.Name,
-                item.SelectedSecondaryMainDye?.Name, item.SelectedSecondaryBlendDye?.Name), StringComparer.OrdinalIgnoreCase);
             var saved = new SavedOutfitEntry(name, itemNames, previewPath, preview, dyeChoices);
             SavedOutfits.Add(saved);
             SelectedSavedOutfit = saved;
@@ -738,8 +739,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
             var primary = GetPrimarySlotItem(item);
             _equippedByType[primary.Definition.Type] = primary;
         }
-        foreach (var item in _equippedByType.Values.SelectMany(GetSlotParts))
-            item.RestoreDyeChoices(saved.DyeChoices?.GetValueOrDefault(item.Name));
+        foreach (var item in _equippedByType.Values)
+        {
+            var dyes = GetSlotParts(item).Select(part => saved.DyeChoices?.GetValueOrDefault(part.Name))
+                .FirstOrDefault(choices => choices is not null);
+            item.RestoreDyeChoices(dyes);
+        }
         RefreshEquippedItems();
         await BuildOutfitAsync();
         StatusText = $"Loaded look: {saved.Name}";
@@ -940,13 +945,15 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private async Task BuildOutfitAsync()
     {
         var revision = Interlocked.Increment(ref _sceneRevision);
-        var equipped = _equippedByType.Values.SelectMany(GetSlotParts).Where(item => item.MeshPath is not null).ToList();
+        var equipped = _equippedByType.Values
+            .SelectMany(source => GetSlotParts(source).Select(item => (Item: item, DyeSource: source)))
+            .Where(part => part.Item.MeshPath is not null).ToList();
         SceneMode = "OUTFIT PREVIEW · STATIC";
         StatusText = $"Building outfit from {equipped.Count} equipped items…";
         try
         {
-            var parts = await Task.Run(() => equipped.Select(item =>
-                new OutfitPreviewPart(item, TgcMeshReader.ReadMesh(item.MeshPath!))).ToList());
+            var parts = await Task.Run(() => equipped.Select(part =>
+                new OutfitPreviewPart(part.Item, TgcMeshReader.ReadMesh(part.Item.MeshPath!)) { DyeSource = part.DyeSource }).ToList());
             if (revision != _sceneRevision) return;
             SceneParts = parts;
             StatusText = $"Outfit preview · {parts.Count} static game meshes";
