@@ -152,4 +152,8 @@ internal sealed record GameAvatarMeshInputs(
     RasterizerState Rasterizer)
 {
     public GameAvatarTransparencyBounds? TransparencyBounds { get; init; }
+    public Matrix4x4? AvatarHipWorld { get; init; }
+
+    public GameAvatarTransparencyBounds? GetTransparencyBounds() => TransparencyBounds
+        ?? (AvatarHipWorld is { } hip ? GameAvatarTransparencyBounds.FromAvatarHip(hip) : null);
 }

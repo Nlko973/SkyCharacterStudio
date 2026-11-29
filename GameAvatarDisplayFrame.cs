@@ -89,18 +89,19 @@ internal sealed class GameAvatarDisplayFrame : IDisposable
     private static IEnumerable<(GameAvatarLayeredMesh Mesh, GameAvatarMeshInputs Inputs)> OrderBlendedMeshes(
         IReadOnlyList<(GameAvatarLayeredMesh Mesh, GameAvatarMeshInputs Inputs)> meshes)
     {
-        var blended = meshes.Where(part => part.Mesh.ShaderGroup == "Blended").ToArray();
+        var blended = meshes.Where(part => part.Mesh.ShaderGroup == "Blended")
+            .Select(part => (Part: part, Bounds: part.Inputs.GetTransparencyBounds())).ToArray();
         // Older callers already supply their desired order. Native ordering needs
         // actual draw-item bounds; substituting a mesh center changes the key.
-        if (blended.Length < 2 || blended.Any(part => part.Inputs.TransparencyBounds is null
-            || !part.Inputs.Values.ContainsKey("u_eyePos")))
-            return blended;
+        if (blended.Length < 2 || blended.Any(entry => entry.Bounds is null
+            || !entry.Part.Inputs.Values.ContainsKey("u_eyePos")))
+            return blended.Select(entry => entry.Part);
 
-        return blended.OrderByDescending(part =>
+        return blended.OrderByDescending(entry =>
         {
-            var eye = part.Inputs.Values["u_eyePos"];
-            return part.Inputs.TransparencyBounds!.Value.DistanceToSurfaceSquared(new Vector3(eye.X, eye.Y, eye.Z));
-        });
+            var eye = entry.Part.Inputs.Values["u_eyePos"];
+            return entry.Bounds!.Value.DistanceToSurfaceSquared(new Vector3(eye.X, eye.Y, eye.Z));
+        }).Select(entry => entry.Part);
     }
 
     private static void DrawMeshes(DeviceContext context, string group,

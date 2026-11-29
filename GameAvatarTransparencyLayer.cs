@@ -92,6 +92,13 @@ internal sealed class GameAvatarTransparencyLayer : IDisposable
 internal readonly record struct GameAvatarTransparencyBounds(
     Vector3 Center, Vector3 HalfAxisX, Vector3 HalfAxisY, Vector3 HalfAxisZ)
 {
+    // AvatarMesh writes the current world M_hip basis to all outfit draw items.
+    public static GameAvatarTransparencyBounds FromAvatarHip(Matrix4x4 hipWorld) => new(
+        hipWorld.Translation,
+        Vector3.TransformNormal(new Vector3(20, 0, 0), hipWorld),
+        Vector3.TransformNormal(new Vector3(0, 20, 0), hipWorld),
+        Vector3.TransformNormal(new Vector3(0, 0, 20), hipWorld));
+
     public float DistanceToSurfaceSquared(Vector3 eye)
     {
         var delta = eye - Center;
