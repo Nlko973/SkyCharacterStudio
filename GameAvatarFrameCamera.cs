@@ -11,6 +11,9 @@ internal sealed class GameAvatarFrameCamera
     public IReadOnlyDictionary<string, Vector4> FrameValues { get; }
     public IReadOnlyDictionary<string, Matrix4x4> Matrices { get; }
 
+    public static double VerticalFieldOfViewDegrees(double horizontalDegrees, double aspectRatio) =>
+        2 * Math.Atan(Math.Tan(horizontalDegrees * Math.PI / 360) / aspectRatio) * 180 / Math.PI;
+
     public GameAvatarFrameCamera(Vector3 eye, Vector3 target, Vector3 up,
         float verticalFieldOfView, float near, int width, int height)
     {

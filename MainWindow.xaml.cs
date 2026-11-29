@@ -78,6 +78,7 @@ public partial class MainWindow : Window
         GameShaderMeshVisual.Transform = new ScaleTransform3D(avatarScale, avatarScale, avatarScale);
         GameShaderCamera.NearPlaneDistance *= avatarScale;
         GameShaderCamera.FarPlaneDistance *= avatarScale;
+        SceneLayer.SizeChanged += (_, _) => UpdateGameShaderCamera();
         DataContext = _viewModel;
         ApplyTheme(_viewModel.SelectedTheme);
         LoadSceneBackground();
@@ -1743,8 +1744,6 @@ public partial class MainWindow : Window
 
     private IReadOnlyDictionary<string, Matrix4x4> BuildAvatarShaderMatrices()
     {
-        var width = Math.Max(1, Viewport.ActualWidth);
-        var height = Math.Max(1, Viewport.ActualHeight);
         var position = GameShaderCamera.Position;
         var look = GameShaderCamera.LookDirection;
         var eye = new Vector3((float)position.X, (float)position.Y, (float)position.Z);
@@ -1753,7 +1752,7 @@ public partial class MainWindow : Window
         var up = new Vector3((float)upDirection.X, (float)upDirection.Y, (float)upDirection.Z);
         var view = Matrix4x4.CreateLookAt(eye, target, up);
         var projection = Matrix4x4.CreatePerspectiveFieldOfView((float)(GameShaderCamera.FieldOfView * Math.PI / 180),
-            (float)(width / height), (float)GameShaderCamera.NearPlaneDistance, (float)GameShaderCamera.FarPlaneDistance);
+            (float)SceneAspectRatio, (float)GameShaderCamera.NearPlaneDistance, (float)GameShaderCamera.FarPlaneDistance);
         var viewProjection = view * projection;
         Matrix4x4.Invert(viewProjection, out var inverseViewProjection);
         return new Dictionary<string, Matrix4x4>(StringComparer.OrdinalIgnoreCase)
@@ -1784,14 +1783,20 @@ public partial class MainWindow : Window
 
     private void Viewport_MouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton != MouseButton.Left) return;
-        _orbiting = true; _lastMouse = e.GetPosition(Viewport); Viewport.CaptureMouse();
+        if (e.ChangedButton != MouseButton.Left || sender is not UIElement viewport || !viewport.CaptureMouse()) return;
+        _orbiting = true;
+        _lastMouse = e.GetPosition(SceneLayer);
     }
-    private void Viewport_MouseUp(object sender, MouseButtonEventArgs e) { _orbiting = false; Viewport.ReleaseMouseCapture(); }
+    private void Viewport_MouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left || sender is not UIElement viewport) return;
+        _orbiting = false;
+        viewport.ReleaseMouseCapture();
+    }
     private void Viewport_MouseMove(object sender, MouseEventArgs e)
     {
-        if (!_orbiting) return;
-        var p = e.GetPosition(Viewport); var delta = p - _lastMouse; _lastMouse = p;
+        if (!_orbiting || !ReferenceEquals(Mouse.Captured, sender)) return;
+        var p = e.GetPosition(SceneLayer); var delta = p - _lastMouse; _lastMouse = p;
         _yaw += delta.X * 0.009; _pitch = Math.Clamp(_pitch - delta.Y * 0.009, -1.45, 1.45); CameraChanged();
     }
     private void Viewport_MouseWheel(object sender, MouseWheelEventArgs e) { _distance = Math.Clamp(_distance * Math.Exp(-e.Delta * 0.001), 0.05, 100000); CameraChanged(); }
@@ -1845,6 +1850,9 @@ public partial class MainWindow : Window
         GameShaderCamera.Position = new Point3D(position.X * scale, position.Y * scale, position.Z * scale);
         GameShaderCamera.LookDirection = Camera.LookDirection * scale;
         GameShaderCamera.UpDirection = Camera.UpDirection;
-        GameShaderCamera.FieldOfView = Camera.FieldOfView;
+        // WPF expresses this angle horizontally; Helix uses the vertical angle.
+        GameShaderCamera.FieldOfView = GameAvatarFrameCamera.VerticalFieldOfViewDegrees(Camera.FieldOfView, SceneAspectRatio);
     }
+
+    private double SceneAspectRatio => Math.Max(1, SceneLayer.ActualWidth) / Math.Max(1, SceneLayer.ActualHeight);
 }
