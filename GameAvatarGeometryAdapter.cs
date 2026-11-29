@@ -107,9 +107,32 @@ internal static class GameAvatarGeometryAdapter
         }
         for (var i = 0; i < normals.Count; i++)
             if (normals[i].LengthSquared() > 1e-12f) normals[i] = Vector3.Normalize(normals[i]);
+        if (!usePose && (data.EmbeddedSkeleton is not { Count: > 0 } || data.BoneWeights.Count != positions.Count)
+            && data.AuthoredNormals.Count == positions.Count)
+        {
+            ApplyAuthoredNormals(geometry, data, itemTransform);
+        }
 
         geometry.UpdateBounds();
         geometry.UpdateVertices();
+    }
+
+    private static void ApplyAuthoredNormals(MeshGeometry3D geometry, MeshData data, WpfTransform3D? itemTransform)
+    {
+        var basis = itemTransform?.Value ?? System.Windows.Media.Media3D.Matrix3D.Identity;
+        if (!Matrix4x4.Invert(new Matrix4x4(
+            (float)basis.M11, (float)basis.M12, (float)basis.M13, 0,
+            (float)basis.M21, (float)basis.M22, (float)basis.M23, 0,
+            (float)basis.M31, (float)basis.M32, (float)basis.M33, 0,
+            0, 0, 0, 1), out var inverse)) return;
+        var normalTransform = Matrix4x4.Transpose(inverse);
+        for (var i = 0; i < data.AuthoredNormals.Count; i++)
+        {
+            var source = data.AuthoredNormals[i];
+            var normal = Vector3.TransformNormal(new Vector3(-source.X, source.Y, -source.Z), normalTransform);
+            if (normal.LengthSquared() > 1e-12f)
+                geometry.Normals![i] = Vector3.Normalize(normal);
+        }
     }
 
     private static (float U, float V) At(IReadOnlyList<(float U, float V)> values, int index) =>
