@@ -24,7 +24,7 @@ internal sealed class GameAvatarLayeredMesh : IDisposable
     private readonly AvatarVertex[] _vertices;
     private readonly Buffer _indices;
     private readonly int _indexCount;
-    private readonly (bool Vertex, int Slot, Buffer Buffer)[] _constants;
+    private readonly (GameShaderUniformBlock Layout, byte[] Data, Buffer Buffer)[] _constants;
 
     public string ShaderGroup => _program.ShaderGroup;
 
@@ -69,8 +69,8 @@ internal sealed class GameAvatarLayeredMesh : IDisposable
                 new(Own(Buffer.Create(device, BindFlags.VertexBuffer, vertexColors)), 16, 0),
             ];
             _indices = Own(Buffer.Create(device, BindFlags.IndexBuffer, indices.ToArray()));
-            _constants = GameAvatarUniformBuffers.Create(program).Select(data =>
-                (data.Stage == "Vertex", data.Register, Own(Buffer.Create(device, BindFlags.ConstantBuffer, data.Data)))).ToArray();
+            _constants = GameAvatarUniformBuffers.Create(program).Select((data, index) =>
+                (program.UniformBlocks[index], data.Data, Own(Buffer.Create(device, BindFlags.ConstantBuffer, data.Data)))).ToArray();
         }
         catch
         {
@@ -112,13 +112,13 @@ internal sealed class GameAvatarLayeredMesh : IDisposable
     private void DrawCore(DeviceContext context, GameAvatarMeshInputs inputs,
         ShaderResourceView? opaqueColor, ShaderResourceView? opaqueDepth)
     {
-        var buffers = GameAvatarUniformBuffers.Create(_program, inputs.Values, inputs.Matrices);
-        for (var i = 0; i < _constants.Length; i++)
+        foreach (var (layout, data, buffer) in _constants)
         {
-            var (vertex, slot, buffer) = _constants[i];
-            context.UpdateSubresource(buffers[i].Data, buffer);
-            if (vertex) context.VertexShader.SetConstantBuffer(slot, buffer);
-            else context.PixelShader.SetConstantBuffer(slot, buffer);
+            Array.Clear(data);
+            GameAvatarUniformBuffers.Write(layout, data, inputs.Values, inputs.Matrices);
+            context.UpdateSubresource(data, buffer);
+            if (layout.Stage == "Vertex") context.VertexShader.SetConstantBuffer(layout.Register, buffer);
+            else context.PixelShader.SetConstantBuffer(layout.Register, buffer);
         }
 
         context.Rasterizer.State = _passRasterizer ?? inputs.Rasterizer;

@@ -1832,15 +1832,7 @@ public partial class MainWindow : Window
         Camera.Position = _target - direction * _distance;
         Camera.LookDirection = _target - Camera.Position;
         Camera.UpDirection = new Vector3D(0, 1, 0);
-        if (GameShaderCamera is not null)
-        {
-            UpdateGameShaderCamera();
-            if (_avatarMaterials.Count > 0)
-            {
-                var matrices = BuildAvatarShaderMatrices();
-                foreach (var (_, material) in _avatarMaterials) material.UpdateMatrices(matrices);
-            }
-        }
+        if (GameShaderCamera is not null) UpdateGameShaderCamera();
     }
 
     private void UpdateGameShaderCamera()

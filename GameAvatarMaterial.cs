@@ -20,10 +20,9 @@ internal sealed class GameAvatarMaterialCore : MaterialCore
 {
     private readonly GameAvatarShaderProgram _program;
     private readonly Dictionary<string, Vector4> _values;
-    private readonly IReadOnlyDictionary<string, Matrix4x4> _matrices;
+    private readonly Dictionary<string, Matrix4x4> _matrices;
     private readonly IReadOnlyDictionary<string, TextureModel> _textures;
-    public event Action? MatricesChanged;
-    public event Action? ValuesChanged;
+    private readonly object _uniformSync = new();
 
     public GameAvatarMaterialCore(
         GameAvatarShaderProgram program,
@@ -35,42 +34,54 @@ internal sealed class GameAvatarMaterialCore : MaterialCore
         _values = values is null
             ? new Dictionary<string, Vector4>(StringComparer.OrdinalIgnoreCase)
             : values.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase);
-        _matrices = matrices ?? new Dictionary<string, Matrix4x4>();
+        _matrices = matrices is null
+            ? new Dictionary<string, Matrix4x4>(StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, Matrix4x4>(matrices, StringComparer.OrdinalIgnoreCase);
         _textures = textures ?? new Dictionary<string, TextureModel>();
     }
 
     public override MaterialVariable CreateMaterialVariables(IEffectsManager manager, IRenderTechnique technique) =>
-        new GameAvatarMaterialVariable(manager, technique, this, CreateUniformBuffers(), _program, _textures);
+        new GameAvatarMaterialVariable(manager, technique, this, _program, _textures);
 
-    internal IReadOnlyList<GameAvatarUniformBuffer> CreateUniformBuffers() =>
-        GameAvatarUniformBuffers.Create(_program, _values, _matrices);
-
-    public void UpdateMatrices(IReadOnlyDictionary<string, Matrix4x4> matrices, GlobalTransformStruct? drawTransform = null)
+    internal IReadOnlyList<GameAvatarUniformBuffer> CreateUniformBuffers()
     {
-        if (_matrices is not Dictionary<string, Matrix4x4> target) return;
-        target.Clear();
-        foreach (var pair in matrices) target[pair.Key] = pair.Value;
-        if (drawTransform is { } draw)
+        lock (_uniformSync)
+            return GameAvatarUniformBuffers.Create(_program, _values, _matrices);
+    }
+
+    internal void UploadDrawUniforms(GameAvatarConstantBufferSet buffers, DeviceContextProxy context,
+        Matrix4x4 view, Matrix4x4 projection, GlobalTransformStruct draw)
+    {
+        var viewProjection = view * projection;
+        Matrix4x4.Invert(viewProjection, out var inverseViewProjection);
+        lock (_uniformSync)
         {
+            _matrices["u_model"] = GameAvatarGeometryAdapter.NativeModelMatrix;
+            _matrices["u_view"] = view;
+            _matrices["u_proj"] = projection;
+            _matrices["u_viewProj"] = viewProjection;
+            _matrices["u_viewProjInv"] = inverseViewProjection;
             _values["u_eyePos"] = new Vector4(draw.EyePos.X, draw.EyePos.Y, draw.EyePos.Z, 0);
             _values["u_viewportSize"] = new Vector4(draw.Viewport.X, draw.Viewport.Y, draw.Viewport.Z, draw.Viewport.W);
+            buffers.Upload(context, _values, _matrices);
         }
-        MatricesChanged?.Invoke();
     }
 
     public void UpdateAnimatedValues(float timeSeconds, float deltaSeconds)
     {
-        _values["u_time"] = new Vector4(timeSeconds);
-        _values["u_levelTime"] = new Vector4(timeSeconds);
-        _values["u_dt"] = new Vector4(deltaSeconds);
-        _values["u_averagedt"] = new Vector4(deltaSeconds);
-        ValuesChanged?.Invoke();
+        lock (_uniformSync)
+        {
+            _values["u_time"] = new Vector4(timeSeconds);
+            _values["u_levelTime"] = new Vector4(timeSeconds);
+            _values["u_dt"] = new Vector4(deltaSeconds);
+            _values["u_averagedt"] = new Vector4(deltaSeconds);
+        }
     }
 
     public void UpdateValues(IReadOnlyDictionary<string, Vector4> values)
     {
-        foreach (var pair in values) _values[pair.Key] = pair.Value;
-        ValuesChanged?.Invoke();
+        lock (_uniformSync)
+            foreach (var pair in values) _values[pair.Key] = pair.Value;
     }
 }
 
@@ -92,7 +103,6 @@ internal sealed class GameAvatarMaterialVariable : MaterialVariable
         IEffectsManager manager,
         IRenderTechnique technique,
         GameAvatarMaterialCore material,
-        IReadOnlyList<GameAvatarUniformBuffer> buffers,
         GameAvatarShaderProgram program,
         IReadOnlyDictionary<string, TextureModel> textures)
         // MeshRenderCore calls UpdateMaterialStruct before binding any material
@@ -113,7 +123,7 @@ internal sealed class GameAvatarMaterialVariable : MaterialVariable
         var passName = GameAvatarEffectsManager.PassName(program.ShaderName);
         _pass = technique.GetPass(passName)
             ?? throw new InvalidOperationException($"Technique is missing pass {passName}.");
-        _constantBuffers = new GameAvatarConstantBufferSet(manager, buffers);
+        _constantBuffers = new GameAvatarConstantBufferSet(manager, program);
         var textureManager = manager.MaterialTextureManager
             ?? throw new InvalidOperationException("Helix material texture manager is not initialized.");
         var boundTextures = new List<(GameShaderBinding Binding, ShaderResourceViewProxy View)>();
@@ -124,15 +134,7 @@ internal sealed class GameAvatarMaterialVariable : MaterialVariable
             if (view is not null) boundTextures.Add((binding, view));
         }
         _textures = boundTextures;
-        _material.MatricesChanged += Material_MatricesChanged;
-        _material.ValuesChanged += Material_ValuesChanged;
     }
-
-    private void Material_MatricesChanged() =>
-        _constantBuffers.Update(_material.CreateUniformBuffers());
-
-    private void Material_ValuesChanged() =>
-        _constantBuffers.Update(_material.CreateUniformBuffers());
 
     public override bool BindMaterialResources(RenderContext context, DeviceContextProxy deviceContext, ShaderPass shaderPass)
     {
@@ -153,17 +155,7 @@ internal sealed class GameAvatarMaterialVariable : MaterialVariable
             sourceProjection.M21, sourceProjection.M22, sourceProjection.M23, sourceProjection.M24,
             sourceProjection.M31, sourceProjection.M32, sourceProjection.M33, sourceProjection.M34,
             sourceProjection.M41, sourceProjection.M42, sourceProjection.M43, sourceProjection.M44);
-        var viewProjection = viewMatrix * projection;
-        Matrix4x4.Invert(viewProjection, out var inverseViewProjection);
-        _material.UpdateMatrices(new Dictionary<string, Matrix4x4>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["u_model"] = GameAvatarGeometryAdapter.NativeModelMatrix,
-            ["u_view"] = viewMatrix,
-            ["u_proj"] = projection,
-            ["u_viewProj"] = viewProjection,
-            ["u_viewProjInv"] = inverseViewProjection,
-        }, context.GlobalTransform);
-        _constantBuffers.Upload(deviceContext);
+        _material.UploadDrawUniforms(_constantBuffers, deviceContext, viewMatrix, projection, context.GlobalTransform);
         foreach (var (binding, view) in _textures)
         {
             if (binding.Stage.Equals("Vertex", StringComparison.OrdinalIgnoreCase))
