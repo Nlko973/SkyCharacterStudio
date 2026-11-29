@@ -32,6 +32,11 @@ internal sealed class GameAvatarLayeredTextures : IDisposable
                 {
                     views.Add(key, view);
                 }
+                else if (program.ShaderGroup == "BlendedDepth" && binding.Name is ("u_opaqueColor" or "u_opaqueDepth"))
+                {
+                    // The active layered frame supplies these from its opaque pass.
+                    views.Add(key, null);
+                }
                 else
                 {
                     throw new InvalidDataException($"Missing {program.ShaderName} texture {binding.Stage} t{binding.Slot} ({binding.Name}).");

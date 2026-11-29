@@ -8,7 +8,7 @@ using Device = SharpDX.Direct3D11.Device;
 
 namespace SkyCharacterStudio;
 
-/// <summary>Runs the opaque, Blended (list 25), and FogUpsample passes offscreen.</summary>
+/// <summary>Runs the opaque and transparent Avatar passes and FogUpsample offscreen.</summary>
 internal sealed class GameAvatarLayeredFrame : IDisposable
 {
     private readonly int _width;
@@ -17,13 +17,18 @@ internal sealed class GameAvatarLayeredFrame : IDisposable
     private readonly ShaderResourceViewProxy _opaque;
     private readonly DepthStencilView _depthTarget;
     private readonly ShaderResourceView _depthTexture;
+    private readonly DepthStencilView _fullDepthTarget;
     private readonly GameAvatarTransparencyLayer _transparency;
     private readonly BlendState _blended;
     private readonly BlendState _alphaTestColor;
     private readonly DepthStencilState _opaqueDepth;
     private readonly DepthStencilState _blendedDepth;
+    private readonly DepthStencilState _depthInitialization;
+    private readonly BlendState _depthOnly;
     private readonly RasterizerState _fullscreenRasterizer;
     private readonly GameAvatarFogComposite _composite;
+    private readonly GameAvatarFullscreenPass _prepareBlendedDepth;
+    private readonly SamplerState[] _blendedDepthSamplers;
 
     public GameAvatarLayeredFrame(Device device, string shaderDirectory, int width, int height)
     {
@@ -55,6 +60,17 @@ internal sealed class GameAvatarLayeredFrame : IDisposable
                 Format = Format.R32_Float,
                 Texture2D = new ShaderResourceViewDescription.Texture2DResource { MipLevels = 1 },
             }));
+            using var fullDepth = new Texture2D(device, new Texture2DDescription
+            {
+                Width = width,
+                Height = height,
+                ArraySize = 1,
+                MipLevels = 1,
+                Format = Format.D32_Float,
+                SampleDescription = new SampleDescription(1, 0),
+                BindFlags = BindFlags.DepthStencil,
+            });
+            _fullDepthTarget = Own(new DepthStencilView(device, fullDepth));
             _transparency = Own(new GameAvatarTransparencyLayer(device, width, height));
             _blended = Own(new BlendState(device, GameAvatarTransparencyLayer.CreateBlendState()));
             var alphaTestColor = BlendStateDescription.Default();
@@ -66,10 +82,20 @@ internal sealed class GameAvatarLayeredFrame : IDisposable
             _opaqueDepth = Own(new DepthStencilState(device, depthState));
             depthState.DepthWriteMask = DepthWriteMask.Zero;
             _blendedDepth = Own(new DepthStencilState(device, depthState));
+            depthState.DepthComparison = Comparison.Always;
+            depthState.DepthWriteMask = DepthWriteMask.All;
+            _depthInitialization = Own(new DepthStencilState(device, depthState));
+            var depthOnly = BlendStateDescription.Default();
+            depthOnly.RenderTarget[0].RenderTargetWriteMask = 0;
+            _depthOnly = Own(new BlendState(device, depthOnly));
             var rasterizer = RasterizerStateDescription.Default();
             rasterizer.CullMode = CullMode.None;
             _fullscreenRasterizer = Own(new RasterizerState(device, rasterizer));
             _composite = Own(new GameAvatarFogComposite(device, shaderDirectory));
+            _prepareBlendedDepth = Own(new GameAvatarFullscreenPass(device, shaderDirectory, "BlendedDepth",
+                ["u_opaqueDepth", "u_cloudDepth"]));
+            var pointSampler = Own(GameAvatarFullscreenPass.CreateTargetSampler(device, linear: false));
+            _blendedDepthSamplers = [pointSampler, pointSampler];
         }
         catch
         {
@@ -81,7 +107,8 @@ internal sealed class GameAvatarLayeredFrame : IDisposable
     // Mesh draw callbacks use the bound targets and blend/depth state with this reversed-Z projection.
     // FogUpsample writes its intermediate result to output. The game tone mapping follows separately.
     public void Render(DeviceContext context, RenderTargetView output, GameAvatarFogInputs fog,
-        Action<DeviceContext> drawOpaque, Action<DeviceContext> drawBlended, Action<DeviceContext>? drawAlphaTest = null)
+        Action<DeviceContext> drawOpaque, Action<DeviceContext> drawBlended, Action<DeviceContext>? drawAlphaTest = null,
+        Action<DeviceContext, ShaderResourceView, ShaderResourceView>? drawBlendedDepth = null)
     {
         context.Rasterizer.SetViewport(0, 0, _width, _height);
         try
@@ -99,7 +126,20 @@ internal sealed class GameAvatarLayeredFrame : IDisposable
                 drawAlphaTest(context);
             }
 
-            _transparency.ClearAndBind(context, _depthTarget);
+            // Both transparent queues test against full scene depth. Refraction
+            // and FogUpsample sample the original opaque targets independently.
+            _transparency.ClearAndBind(context, _fullDepthTarget);
+            context.OutputMerger.SetDepthStencilState(_depthInitialization);
+            context.OutputMerger.SetBlendState(_depthOnly);
+            context.Rasterizer.State = _fullscreenRasterizer;
+            _prepareBlendedDepth.Draw(context, null, null, fog.PerPass, fog.PerFrame, _blendedDepthSamplers,
+                _depthTexture, fog.CloudDepth);
+            if (drawBlendedDepth is not null)
+            {
+                context.OutputMerger.SetDepthStencilState(_opaqueDepth);
+                context.OutputMerger.SetBlendState(null);
+                drawBlendedDepth(context, _opaque.TextureView!, _depthTexture);
+            }
             context.OutputMerger.SetBlendState(_blended);
             context.OutputMerger.SetDepthStencilState(_blendedDepth);
             drawBlended(context);

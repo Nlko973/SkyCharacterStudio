@@ -77,19 +77,28 @@ internal sealed class GameAvatarDisplayFrame : IDisposable
     public void Render(DeviceContext context, RenderTargetView output, GameAvatarFogInputs fog,
         GameAvatarDisplayInputs display, IReadOnlyList<(GameAvatarLayeredMesh Mesh, GameAvatarMeshInputs Inputs)> meshes) =>
         RenderLayers(context, output, fog, display, ctx => DrawMeshes(ctx, "Opaque", meshes),
-            ctx => DrawBlendedMeshes(ctx, meshes), ctx => DrawMeshes(ctx, "AlphaTestOpaque", meshes));
+            ctx => DrawBlendedMeshes(ctx, meshes), ctx => DrawMeshes(ctx, "AlphaTestOpaque", meshes),
+            (ctx, color, depth) => DrawBlendedDepthMeshes(ctx, meshes, color, depth));
+
+    private static void DrawBlendedDepthMeshes(DeviceContext context,
+        IReadOnlyList<(GameAvatarLayeredMesh Mesh, GameAvatarMeshInputs Inputs)> meshes,
+        ShaderResourceView color, ShaderResourceView depth)
+    {
+        foreach (var (mesh, inputs) in OrderTransparentMeshes(meshes, "BlendedDepth"))
+            mesh.DrawBlendedDepth(context, inputs, color, depth);
+    }
 
     private static void DrawBlendedMeshes(DeviceContext context,
         IReadOnlyList<(GameAvatarLayeredMesh Mesh, GameAvatarMeshInputs Inputs)> meshes)
     {
-        foreach (var (mesh, inputs) in OrderBlendedMeshes(meshes))
+        foreach (var (mesh, inputs) in OrderTransparentMeshes(meshes, "Blended"))
             mesh.Draw(context, inputs);
     }
 
-    private static IEnumerable<(GameAvatarLayeredMesh Mesh, GameAvatarMeshInputs Inputs)> OrderBlendedMeshes(
-        IReadOnlyList<(GameAvatarLayeredMesh Mesh, GameAvatarMeshInputs Inputs)> meshes)
+    private static IEnumerable<(GameAvatarLayeredMesh Mesh, GameAvatarMeshInputs Inputs)> OrderTransparentMeshes(
+        IReadOnlyList<(GameAvatarLayeredMesh Mesh, GameAvatarMeshInputs Inputs)> meshes, string group)
     {
-        var blended = meshes.Where(part => part.Mesh.ShaderGroup == "Blended")
+        var blended = meshes.Where(part => part.Mesh.ShaderGroup == group)
             .Select(part => (Part: part, Bounds: part.Inputs.GetTransparencyBounds())).ToArray();
         // Older callers already supply their desired order. Native ordering needs
         // actual draw-item bounds; substituting a mesh center changes the key.
@@ -117,13 +126,14 @@ internal sealed class GameAvatarDisplayFrame : IDisposable
 
     private void RenderLayers(DeviceContext context, RenderTargetView output, GameAvatarFogInputs fog,
         GameAvatarDisplayInputs display, Action<DeviceContext> drawOpaque, Action<DeviceContext> drawBlended,
-        Action<DeviceContext>? drawAlphaTest)
+        Action<DeviceContext>? drawAlphaTest,
+        Action<DeviceContext, ShaderResourceView, ShaderResourceView>? drawBlendedDepth = null)
     {
         if (output.Description.Format is Format.R8G8B8A8_UNorm_SRgb
             or Format.B8G8R8A8_UNorm_SRgb or Format.B8G8R8X8_UNorm_SRgb)
             throw new ArgumentException("The game SDR tonemap already encodes sRGB; bind a non-sRGB output view.", nameof(output));
 
-        _scene.Render(context, _fogOutput.RenderTargetView!, fog, drawOpaque, drawBlended, drawAlphaTest);
+        _scene.Render(context, _fogOutput.RenderTargetView!, fog, drawOpaque, drawBlended, drawAlphaTest, drawBlendedDepth);
         try
         {
             var motionBlur = display.Motion is { } motion

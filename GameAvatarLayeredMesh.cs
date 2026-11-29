@@ -19,7 +19,7 @@ internal sealed class GameAvatarLayeredMesh : IDisposable
     private readonly InputLayout _layout;
     private readonly VertexShader _vertex;
     private readonly PixelShader _fragment;
-    private readonly RasterizerState? _alphaTestRasterizer;
+    private readonly RasterizerState? _passRasterizer;
     private readonly VertexBufferBinding[] _streams;
     private readonly AvatarVertex[] _vertices;
     private readonly Buffer _indices;
@@ -30,7 +30,7 @@ internal sealed class GameAvatarLayeredMesh : IDisposable
 
     public GameAvatarLayeredMesh(Device device, GameAvatarShaderProgram program, MeshGeometry3D geometry)
     {
-        if (program.ShaderGroup is not ("Opaque" or "AlphaTestOpaque" or "Blended"))
+        if (program.ShaderGroup is not ("Opaque" or "AlphaTestOpaque" or "Blended" or "BlendedDepth"))
             throw new NotSupportedException($"The layered frame has no pass for {program.ShaderGroup}.");
         _program = program;
         if (geometry.Positions is not { Count: > 0 } positions || geometry.Indices is not { Count: > 0 } indices
@@ -56,11 +56,11 @@ internal sealed class GameAvatarLayeredMesh : IDisposable
             _layout = Own(new InputLayout(device, program.VertexBytecode, program.VertexInputElements));
             _vertex = Own(new VertexShader(device, program.VertexBytecode));
             _fragment = Own(new PixelShader(device, program.FragmentBytecode));
-            if (program.ShaderGroup == "AlphaTestOpaque")
+            if (program.ShaderGroup is "AlphaTestOpaque" or "BlendedDepth")
             {
                 var rasterizer = RasterizerStateDescription.Default();
-                rasterizer.CullMode = CullMode.None;
-                _alphaTestRasterizer = Own(new RasterizerState(device, rasterizer));
+                rasterizer.CullMode = program.ShaderGroup == "AlphaTestOpaque" ? CullMode.None : CullMode.Back;
+                _passRasterizer = Own(new RasterizerState(device, rasterizer));
             }
             _streams =
             [
@@ -90,7 +90,27 @@ internal sealed class GameAvatarLayeredMesh : IDisposable
         context.UpdateSubresource(_vertices, _streams[0].Buffer);
     }
 
-    public void Draw(DeviceContext context, GameAvatarMeshInputs inputs)
+    public void Draw(DeviceContext context, GameAvatarMeshInputs inputs) => DrawCore(context, inputs, null, null);
+
+    public void DrawBlendedDepth(DeviceContext context, GameAvatarMeshInputs inputs,
+        ShaderResourceView opaqueColor, ShaderResourceView opaqueDepth)
+    {
+        try
+        {
+            DrawCore(context, inputs, opaqueColor, opaqueDepth);
+        }
+        finally
+        {
+            foreach (var binding in _program.Bindings.Where(binding => binding.Name is "u_opaqueColor" or "u_opaqueDepth"))
+            {
+                if (binding.Stage == "Vertex") context.VertexShader.SetShaderResource(binding.Slot, null);
+                else context.PixelShader.SetShaderResource(binding.Slot, null);
+            }
+        }
+    }
+
+    private void DrawCore(DeviceContext context, GameAvatarMeshInputs inputs,
+        ShaderResourceView? opaqueColor, ShaderResourceView? opaqueDepth)
     {
         var buffers = GameAvatarUniformBuffers.Create(_program, inputs.Values, inputs.Matrices);
         for (var i = 0; i < _constants.Length; i++)
@@ -101,7 +121,7 @@ internal sealed class GameAvatarLayeredMesh : IDisposable
             else context.PixelShader.SetConstantBuffer(slot, buffer);
         }
 
-        context.Rasterizer.State = _alphaTestRasterizer ?? inputs.Rasterizer;
+        context.Rasterizer.State = _passRasterizer ?? inputs.Rasterizer;
         context.InputAssembler.InputLayout = _layout;
         context.InputAssembler.PrimitiveTopology = PrimitiveTopology.TriangleList;
         context.InputAssembler.SetVertexBuffers(0, _streams);
@@ -119,7 +139,12 @@ internal sealed class GameAvatarLayeredMesh : IDisposable
             }
             else if (binding.ResourceType.Contains("texture", StringComparison.OrdinalIgnoreCase))
             {
-                var texture = inputs.Textures[(vertex, binding.Slot)];
+                var texture = binding.Name switch
+                {
+                    "u_opaqueColor" when opaqueColor is not null => opaqueColor,
+                    "u_opaqueDepth" when opaqueDepth is not null => opaqueDepth,
+                    _ => inputs.Textures[(vertex, binding.Slot)],
+                };
                 if (vertex) context.VertexShader.SetShaderResource(binding.Slot, texture);
                 else context.PixelShader.SetShaderResource(binding.Slot, texture);
             }
