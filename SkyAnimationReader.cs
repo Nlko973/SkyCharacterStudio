@@ -11,11 +11,12 @@ internal sealed record SkyAnimationClip(string Name, IReadOnlyList<SkyBone> Bone
 {
     public const int FramesPerSecond = 30;
     public int FrameCount => Frames.Count;
+    public float SpeedMultiplier { get; init; } = 1;
 
     public int PlaybackFrame(int startFrame, double elapsedSeconds)
     {
         if (FrameCount <= 1) return 0;
-        var advanced = Math.Floor(Math.Max(0, elapsedSeconds) * FramesPerSecond);
+        var advanced = Math.Floor(Math.Max(0, elapsedSeconds) * FramesPerSecond * SpeedMultiplier);
         return (startFrame + (int)(advanced % FrameCount)) % FrameCount;
     }
 }
@@ -150,7 +151,7 @@ internal static class SkyAnimationReader
         return result;
     }
 
-    private static IReadOnlyList<(string Name, int Start, int End)> ReadAnimationNames(string path, string packName)
+    private static IReadOnlyList<(string Name, int Start, int End, float Speed)> ReadAnimationNames(string path, string packName)
     {
         var data = File.ReadAllBytes(path);
         var nameBytes = Encoding.UTF8.GetBytes(packName);
@@ -163,7 +164,7 @@ internal static class SkyAnimationReader
         var rawCount = U32(data, found + key.Length);
         if (rawCount > 10000) return [];
         var count = (int)rawCount;
-        var result = new List<(string Name, int Start, int End)>(Math.Min(count, 512));
+        var result = new List<(string Name, int Start, int End, float Speed)>(Math.Min(count, 512));
         var offset = found + key.Length + 4;
         while (result.Count < count && offset < data.Length - 32)
         {
@@ -183,7 +184,7 @@ internal static class SkyAnimationReader
                     var speed = F32(data, offset + 16 + length);
                     if (start <= end && end < 200000 && format <= 3 && Math.Abs(speed) is > 0.01f and < 100f)
                     {
-                        result.Add((Encoding.ASCII.GetString(nameSpan), (int)start, (int)end));
+                        result.Add((Encoding.ASCII.GetString(nameSpan), (int)start, (int)end, speed > 0 ? speed : 1));
                         offset += 4 + length + 16;
                         continue;
                     }
@@ -194,15 +195,16 @@ internal static class SkyAnimationReader
         return result;
     }
 
-    private static void ApplyAnimationNames(List<SkyAnimationClip> clips, IReadOnlyList<(string Name, int Start, int End)> entries)
+    private static void ApplyAnimationNames(List<SkyAnimationClip> clips,
+        IReadOnlyList<(string Name, int Start, int End, float Speed)> entries)
     {
-        var namesByRange = new Dictionary<(int Start, int End), string>();
-        foreach (var entry in entries) namesByRange.TryAdd((entry.Start - 1, entry.End - 1), entry.Name);
+        var namesByRange = new Dictionary<(int Start, int End), (string Name, float Speed)>();
+        foreach (var entry in entries) namesByRange.TryAdd((entry.Start - 1, entry.End - 1), (entry.Name, entry.Speed));
         for (var i = 0; i < clips.Count; i++)
         {
             var clip = clips[i];
-            if (namesByRange.TryGetValue((clip.StartFrame, clip.EndFrame), out var name))
-                clips[i] = clip with { Name = name };
+            if (namesByRange.TryGetValue((clip.StartFrame, clip.EndFrame), out var entry))
+                clips[i] = clip with { Name = entry.Name, SpeedMultiplier = entry.Speed };
         }
     }
 

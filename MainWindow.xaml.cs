@@ -797,7 +797,9 @@ public partial class MainWindow : Window
         AnimationFrameSlider.Maximum = Math.Max(0, selected.Clip.FrameCount - 1);
         AnimationFrameSlider.Value = 0;
         RenderAnimationFrame(0);
-        _viewModel.ShaderStatus = $"{selected.Name}: {selected.Clip.Bones.Count} bones · {selected.Clip.FrameCount} frames at {SkyAnimationClip.FramesPerSecond} FPS.";
+        var speed = selected.Clip.SpeedMultiplier;
+        var rate = speed == 1 ? $"{SkyAnimationClip.FramesPerSecond} FPS" : $"{SkyAnimationClip.FramesPerSecond} FPS × {speed:g}";
+        _viewModel.ShaderStatus = $"{selected.Name}: {selected.Clip.Bones.Count} bones · {selected.Clip.FrameCount} frames · {rate}";
     }
 
     private void AnimationSearch_TextChanged(object sender, TextChangedEventArgs e) => ApplyAnimationSegmentFilter();
