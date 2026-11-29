@@ -18,6 +18,16 @@ internal sealed class GameAvatarMaterial(GameAvatarMaterialCore core) : HelixToo
 /// <summary>Material core that selects the registered game Avatar shader pass.</summary>
 internal sealed class GameAvatarMaterialCore : MaterialCore
 {
+    internal const float OrdinaryAvatarWindIntensity = 0.13f;
+
+    // Environment wind drift when no ambient or local wind sources are present.
+    internal static Vector4 GetWindScrollWithoutSources(double elapsedSeconds)
+    {
+        var x = -0.02880132757127285f * elapsedSeconds;
+        var z = -0.05012752488255501f * elapsedSeconds;
+        return new Vector4((float)(x - Math.Floor(x)), 0, (float)(z - Math.Floor(z)), 0);
+    }
+
     private readonly GameAvatarShaderProgram _program;
     private readonly Dictionary<string, Vector4> _values;
     private readonly Dictionary<string, Matrix4x4> _matrices;
@@ -67,7 +77,7 @@ internal sealed class GameAvatarMaterialCore : MaterialCore
         }
     }
 
-    public void UpdateAnimatedValues(float timeSeconds, float deltaSeconds)
+    public void UpdateAnimatedValues(float timeSeconds, float deltaSeconds, Vector4 windScroll)
     {
         lock (_uniformSync)
         {
@@ -75,6 +85,7 @@ internal sealed class GameAvatarMaterialCore : MaterialCore
             _values["u_levelTime"] = new Vector4(timeSeconds);
             _values["u_dt"] = new Vector4(deltaSeconds);
             _values["u_averagedt"] = new Vector4(deltaSeconds);
+            _values["u_windScroll1"] = windScroll;
         }
     }
 

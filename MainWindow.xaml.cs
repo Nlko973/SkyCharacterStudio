@@ -103,8 +103,9 @@ public partial class MainWindow : Window
                 transform.X = (elapsed * speed) % 1.0;
             if (GameShaderViewport.Visibility == Visibility.Visible && _avatarMaterials.Count > 0)
             {
+                var windScroll = GameAvatarMaterialCore.GetWindScrollWithoutSources(elapsed);
                 foreach (var (_, material) in _avatarMaterials)
-                    material.UpdateAnimatedValues((float)elapsed, delta);
+                    material.UpdateAnimatedValues((float)elapsed, delta, windScroll);
                 GameShaderViewport.InvalidateRender();
             }
             if (_isPosePlaying && _activeAnimation is { FrameCount: > 1 } clip)
@@ -1644,6 +1645,11 @@ public partial class MainWindow : Window
     private IReadOnlyDictionary<string, Vector4> BuildAvatarShaderValues(OutfitPreviewPart part)
     {
         var item = part.Item;
+        var elapsed = _animationClock.Elapsed.TotalSeconds;
+        var shader = item.Definition.Shader;
+        var ordinaryAvatar = string.IsNullOrWhiteSpace(shader)
+            || (shader.StartsWith("Avatar", StringComparison.OrdinalIgnoreCase)
+                && !shader.Contains("Fur", StringComparison.OrdinalIgnoreCase));
         var values = new Dictionary<string, Vector4>(StringComparer.OrdinalIgnoreCase)
         {
             ["u_diffuseColor"] = Vector4.One,
@@ -1663,7 +1669,10 @@ public partial class MainWindow : Window
             ["u_energyCap"] = Vector4.One,
             ["u_capeIntegrity"] = new Vector4(1),
             ["u_opacity"] = new Vector4(1),
-            ["u_time"] = new Vector4((float)_animationClock.Elapsed.TotalSeconds),
+            ["u_time"] = new Vector4((float)elapsed),
+            // The editor's ordinary Avatar uses the native reference rig scale.
+            ["u_windIntensity"] = new Vector4(ordinaryAvatar ? GameAvatarMaterialCore.OrdinaryAvatarWindIntensity : 0),
+            ["u_windScroll1"] = GameAvatarMaterialCore.GetWindScrollWithoutSources(elapsed),
         };
         foreach (var (name, value) in BuildAvatarDyeValues(part.DyeSource))
             values[name] = value;
