@@ -55,7 +55,7 @@ public partial class MainWindow : Window
     private double _distance = 5;
     private Point3D _target;
     private readonly Dictionary<TranslateTransform, double> _scrollingTextures = [];
-    private readonly DateTime _animationEpoch = DateTime.UtcNow;
+    private readonly Stopwatch _animationClock = Stopwatch.StartNew();
     private readonly System.Windows.Threading.DispatcherTimer _animationTimer = new() { Interval = TimeSpan.FromMilliseconds(33) };
     private int _shaderLoadRevision;
     private GameAvatarEffectsManager? _gameEffectsManager;
@@ -68,6 +68,9 @@ public partial class MainWindow : Window
     private List<AnimationSegmentOption> _animationSegments = [];
     private SkyAnimationClip? _activeAnimation;
     private bool _isPosePlaying;
+    private bool _advancingPose;
+    private double _playbackStartTime;
+    private int _playbackStartFrame;
     private bool _loadingAnimationPacks;
     private int _animationLoadRevision;
 
@@ -94,7 +97,7 @@ public partial class MainWindow : Window
         CameraChanged();
         _animationTimer.Tick += (_, _) =>
         {
-            var elapsed = (DateTime.UtcNow - _animationEpoch).TotalSeconds;
+            var elapsed = _animationClock.Elapsed.TotalSeconds;
             var delta = (float)_animationTimer.Interval.TotalSeconds;
             foreach (var (transform, speed) in _scrollingTextures)
                 transform.X = (elapsed * speed) % 1.0;
@@ -104,11 +107,13 @@ public partial class MainWindow : Window
                     material.UpdateAnimatedValues((float)elapsed, delta);
                 GameShaderViewport.InvalidateRender();
             }
-            if (_isPosePlaying && _activeAnimation is { FrameCount: > 1 })
+            if (_isPosePlaying && _activeAnimation is { FrameCount: > 1 } clip)
             {
-                var next = (int)AnimationFrameSlider.Value + 1;
-                if (next >= _activeAnimation.FrameCount) next = 0;
-                AnimationFrameSlider.Value = next;
+                var next = clip.PlaybackFrame(_playbackStartFrame, elapsed - _playbackStartTime);
+                if (next == (int)Math.Round(AnimationFrameSlider.Value)) return;
+                _advancingPose = true;
+                try { AnimationFrameSlider.Value = next; }
+                finally { _advancingPose = false; }
             }
         };
         _animationTimer.Start();
@@ -787,7 +792,7 @@ public partial class MainWindow : Window
         AnimationFrameSlider.Maximum = Math.Max(0, selected.Clip.FrameCount - 1);
         AnimationFrameSlider.Value = 0;
         RenderAnimationFrame(0);
-        _viewModel.ShaderStatus = $"{selected.Name}: {selected.Clip.Bones.Count} bones · {selected.Clip.FrameCount} frames at 30 FPS.";
+        _viewModel.ShaderStatus = $"{selected.Name}: {selected.Clip.Bones.Count} bones · {selected.Clip.FrameCount} frames at {SkyAnimationClip.FramesPerSecond} FPS.";
     }
 
     private void AnimationSearch_TextChanged(object sender, TextChangedEventArgs e) => ApplyAnimationSegmentFilter();
@@ -876,12 +881,20 @@ public partial class MainWindow : Window
     {
         if (_activeAnimation is not { FrameCount: > 1 }) return;
         _isPosePlaying = !_isPosePlaying;
+        if (_isPosePlaying) SetPlaybackStart((int)Math.Round(AnimationFrameSlider.Value));
         UpdateAnimationControlText();
+    }
+
+    private void SetPlaybackStart(int frame)
+    {
+        _playbackStartFrame = frame;
+        _playbackStartTime = _animationClock.Elapsed.TotalSeconds;
     }
 
     private void AnimationFrame_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         var frame = (int)Math.Round(e.NewValue);
+        if (_isPosePlaying && !_advancingPose) SetPlaybackStart(frame);
         AnimationFrameText.Text = $"{_viewModel.UiText["frame"]} {frame}";
         if (_activeAnimation is not null && (_animatedMeshes.Count > 0 || _animatedProps.Count > 0))
             RenderAnimationFrame(frame);
@@ -1650,7 +1663,7 @@ public partial class MainWindow : Window
             ["u_energyCap"] = Vector4.One,
             ["u_capeIntegrity"] = new Vector4(1),
             ["u_opacity"] = new Vector4(1),
-            ["u_time"] = new Vector4((float)(DateTime.UtcNow - _animationEpoch).TotalSeconds),
+            ["u_time"] = new Vector4((float)_animationClock.Elapsed.TotalSeconds),
         };
         foreach (var (name, value) in BuildAvatarDyeValues(part.DyeSource))
             values[name] = value;

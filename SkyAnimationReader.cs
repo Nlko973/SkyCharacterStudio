@@ -9,7 +9,15 @@ internal sealed record SkyBone(string Name, int ParentIndex, Matrix4x4 InverseBi
 internal readonly record struct SkyPose(Vector3 Scale, Quaternion Rotation, Vector3 Translation);
 internal sealed record SkyAnimationClip(string Name, IReadOnlyList<SkyBone> Bones, IReadOnlyList<SkyPose[]> Frames, int StartFrame, int EndFrame)
 {
+    public const int FramesPerSecond = 30;
     public int FrameCount => Frames.Count;
+
+    public int PlaybackFrame(int startFrame, double elapsedSeconds)
+    {
+        if (FrameCount <= 1) return 0;
+        var advanced = Math.Floor(Math.Max(0, elapsedSeconds) * FramesPerSecond);
+        return (startFrame + (int)(advanced % FrameCount)) % FrameCount;
+    }
 }
 
 /// <summary>Reads the game's local .animpack clips. Format layout and channel flags were checked against Sky.exe.</summary>
