@@ -1,4 +1,5 @@
 using System.IO;
+using System.Numerics;
 using System.Windows.Media.Imaging;
 using HelixToolkit.SharpDX.Utilities;
 using SharpDX.Direct3D11;
@@ -76,7 +77,31 @@ internal sealed class GameAvatarDisplayFrame : IDisposable
     public void Render(DeviceContext context, RenderTargetView output, GameAvatarFogInputs fog,
         GameAvatarDisplayInputs display, IReadOnlyList<(GameAvatarLayeredMesh Mesh, GameAvatarMeshInputs Inputs)> meshes) =>
         RenderLayers(context, output, fog, display, ctx => DrawMeshes(ctx, "Opaque", meshes),
-            ctx => DrawMeshes(ctx, "Blended", meshes), ctx => DrawMeshes(ctx, "AlphaTestOpaque", meshes));
+            ctx => DrawBlendedMeshes(ctx, meshes), ctx => DrawMeshes(ctx, "AlphaTestOpaque", meshes));
+
+    private static void DrawBlendedMeshes(DeviceContext context,
+        IReadOnlyList<(GameAvatarLayeredMesh Mesh, GameAvatarMeshInputs Inputs)> meshes)
+    {
+        foreach (var (mesh, inputs) in OrderBlendedMeshes(meshes))
+            mesh.Draw(context, inputs);
+    }
+
+    private static IEnumerable<(GameAvatarLayeredMesh Mesh, GameAvatarMeshInputs Inputs)> OrderBlendedMeshes(
+        IReadOnlyList<(GameAvatarLayeredMesh Mesh, GameAvatarMeshInputs Inputs)> meshes)
+    {
+        var blended = meshes.Where(part => part.Mesh.ShaderGroup == "Blended").ToArray();
+        // Older callers already supply their desired order. Native ordering needs
+        // actual draw-item bounds; substituting a mesh center changes the key.
+        if (blended.Length < 2 || blended.Any(part => part.Inputs.TransparencyBounds is null
+            || !part.Inputs.Values.ContainsKey("u_eyePos")))
+            return blended;
+
+        return blended.OrderByDescending(part =>
+        {
+            var eye = part.Inputs.Values["u_eyePos"];
+            return part.Inputs.TransparencyBounds!.Value.DistanceToSurfaceSquared(new Vector3(eye.X, eye.Y, eye.Z));
+        });
+    }
 
     private static void DrawMeshes(DeviceContext context, string group,
         IReadOnlyList<(GameAvatarLayeredMesh Mesh, GameAvatarMeshInputs Inputs)> meshes)

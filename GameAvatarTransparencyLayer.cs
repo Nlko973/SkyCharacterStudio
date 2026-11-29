@@ -1,3 +1,4 @@
+using System.Numerics;
 using HelixToolkit.SharpDX.Utilities;
 using SharpDX.Direct3D11;
 using SharpDX.DXGI;
@@ -83,6 +84,41 @@ internal sealed class GameAvatarTransparencyLayer : IDisposable
         {
             target.Dispose();
             throw;
+        }
+    }
+}
+
+// World-space oriented bounds of a draw item. Each axis includes its half extent.
+internal readonly record struct GameAvatarTransparencyBounds(
+    Vector3 Center, Vector3 HalfAxisX, Vector3 HalfAxisY, Vector3 HalfAxisZ)
+{
+    public float DistanceToSurfaceSquared(Vector3 eye)
+    {
+        var delta = eye - Center;
+        var nearest = Center;
+        var faceDistance = float.PositiveInfinity;
+        var degenerate = false;
+        IncludeAxis(HalfAxisX);
+        IncludeAxis(HalfAxisY);
+        IncludeAxis(HalfAxisZ);
+
+        return faceDistance < 0 || degenerate
+            ? Vector3.DistanceSquared(eye, nearest)
+            : faceDistance * faceDistance;
+
+        void IncludeAxis(Vector3 axis)
+        {
+            var halfExtent = axis.Length();
+            if (halfExtent == 0)
+            {
+                degenerate = true;
+                return;
+            }
+
+            var direction = axis / halfExtent;
+            var projection = Vector3.Dot(delta, direction);
+            nearest += Math.Clamp(projection, -halfExtent, halfExtent) * direction;
+            faceDistance = Math.Min(faceDistance, halfExtent - Math.Abs(projection));
         }
     }
 }

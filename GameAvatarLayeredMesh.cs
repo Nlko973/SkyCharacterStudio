@@ -149,4 +149,7 @@ internal sealed record GameAvatarMeshInputs(
     IReadOnlyDictionary<string, Matrix4x4> Matrices,
     IReadOnlyDictionary<(bool Vertex, int Slot), ShaderResourceView?> Textures,
     IReadOnlyDictionary<(bool Vertex, int Slot), SamplerState> Samplers,
-    RasterizerState Rasterizer);
+    RasterizerState Rasterizer)
+{
+    public GameAvatarTransparencyBounds? TransparencyBounds { get; init; }
+}
