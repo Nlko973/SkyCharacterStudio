@@ -45,6 +45,7 @@ public sealed record OutfitDefinition
     [JsonPropertyName("maskOffset")] public float[]? MaskOffset { get; init; }
     [JsonPropertyName("maskScale")] public float[]? MaskScale { get; init; }
     [JsonPropertyName("propOffset")] public float[]? PropOffset { get; init; }
+    [JsonPropertyName("propRot")] public float[]? PropRotation { get; init; }
     [JsonPropertyName("propScale")] public float[]? PropScale { get; init; }
     [JsonPropertyName("idleAnim")] public string? IdleAnim { get; init; }
     [JsonPropertyName("takeOutAnimSeq")] public string? TakeOutAnimSequence { get; init; }

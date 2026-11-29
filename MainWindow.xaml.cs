@@ -1166,6 +1166,11 @@ public partial class MainWindow : Window
         _animatedProps.Clear();
         _animatedAvatars.Clear();
         var bodyBounds = ComputeBodyBounds(parts);
+        var body = parts.FirstOrDefault(part => part.Item.Definition.Type.Equals("body", StringComparison.OrdinalIgnoreCase));
+        var backBone = _chibiMode ? null : GameAvatarPropAttachment.GetBindBackBone(body?.MeshData);
+        var backLocal = backBone is not null
+            ? GameAvatarPropAttachment.CreateBackLocal(parts.Select(part => part.DyeSource).Distinct())
+            : Matrix4x4.Identity;
         var group = new Model3DGroup();
         var allPositions = new Point3DCollection();
         foreach (var part in parts)
@@ -1173,7 +1178,10 @@ public partial class MainWindow : Window
             var data = part.MeshData;
             var isProp = part.Item.Definition.Type.Equals("prop", StringComparison.OrdinalIgnoreCase)
                 || part.Item.Definition.Type.Equals("instrument", StringComparison.OrdinalIgnoreCase);
-            var transform = BuildPartTransform(part, parts, bodyBounds);
+            var useBackBone = isProp && backBone is not null && data.EmbeddedSkeleton is not { Count: > 0 };
+            Transform3D transform = useBackBone
+                ? new MatrixTransform3D(ToWpfMatrix(GameAvatarPropAttachment.ToPreview(backLocal, backBone!.Value)))
+                : BuildPartTransform(part, parts, bodyBounds);
             var mesh = new MeshGeometry3D();
             foreach (var (x, y, z) in data.Vertices)
             {
@@ -1210,8 +1218,8 @@ public partial class MainWindow : Window
             var model = new GeometryModel3D(mesh, material) { BackMaterial = material, Transform = transform };
             group.Children.Add(model);
             _texturedParts.Add((part, model));
-            if (isProp && HasItemAnimation(part.Item.Definition))
-                _animatedProps.Add(new AnimatedPropBinding(data, part.Item.Definition, model, transform));
+            if (isProp && (useBackBone || HasItemAnimation(part.Item.Definition)))
+                _animatedProps.Add(new AnimatedPropBinding(data, part.Item.Definition, model, transform, useBackBone ? backLocal : null));
             if (data.EmbeddedSkeleton is { Count: > 0 } && data.BoneWeights.Count == mesh.Positions.Count)
                 _animatedMeshes.Add(new AnimatedMeshBinding(data, mesh));
         }
@@ -1383,11 +1391,14 @@ public partial class MainWindow : Window
                 || pair.Name.Equals("RightHand", StringComparison.OrdinalIgnoreCase))
             .Select(pair => pair.index).DefaultIfEmpty(-1).First();
         var handedness = Matrix4x4.CreateScale(-1, 1, -1);
+        var backBoneIndex = nameToIndex.GetValueOrDefault(GameAvatarPropAttachment.BackBone, -1);
         foreach (var prop in _animatedProps)
         {
             if (!IsItemAnimationClip(clip.Name, prop.Definition) || handIndex < 0)
             {
-                prop.Model.Transform = prop.StowedTransform;
+                prop.Model.Transform = prop.BackLocal is { } localBack && backBoneIndex >= 0
+                    ? new MatrixTransform3D(ToWpfMatrix(GameAvatarPropAttachment.ToPreview(localBack, world[backBoneIndex])))
+                    : prop.StowedTransform;
                 continue;
             }
 
@@ -1418,7 +1429,8 @@ public partial class MainWindow : Window
         matrix.M41, matrix.M42, matrix.M43, matrix.M44);
 
     private sealed record AnimatedMeshBinding(MeshData Data, MeshGeometry3D Geometry);
-    private sealed record AnimatedPropBinding(MeshData Data, OutfitDefinition Definition, GeometryModel3D Model, Transform3D StowedTransform);
+    private sealed record AnimatedPropBinding(MeshData Data, OutfitDefinition Definition, GeometryModel3D Model,
+        Transform3D StowedTransform, Matrix4x4? BackLocal);
     private sealed record AnimatedAvatarBinding(MeshData Data, HelixToolkit.SharpDX.MeshGeometry3D Geometry,
         AnimatedMeshBinding? Mesh, AnimatedPropBinding? Prop, Transform3D InitialTransform);
 
