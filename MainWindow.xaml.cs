@@ -608,7 +608,11 @@ public partial class MainWindow : Window
 
     private void TagBuiltInShoes_Click(object sender, RoutedEventArgs e) => _viewModel.ToggleSelectedBuiltInShoesTag();
 
-    private async void RandomOutfit_Click(object sender, RoutedEventArgs e) => await _viewModel.GenerateRandomOwnedOutfitAsync();
+    private async void RandomOwnedOutfit_Click(object sender, RoutedEventArgs e) =>
+        await _viewModel.GenerateRandomOutfitAsync(ownedOnly: true);
+
+    private async void RandomCatalogOutfit_Click(object sender, RoutedEventArgs e) =>
+        await _viewModel.GenerateRandomOutfitAsync(ownedOnly: false);
 
     private async void SaveOutfit_Click(object sender, RoutedEventArgs e) => await _viewModel.SaveCurrentOutfitAsync();
 

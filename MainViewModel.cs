@@ -248,6 +248,10 @@ public sealed class MainViewModel : INotifyPropertyChanged
         ["shoes_add"] = "Mark as outfit with shoes", ["shoes_remove"] = "Remove from Outfits with shoes",
         ["favorite_add"] = "Add selected to favorites", ["favorite_remove"] = "Remove selected from favorites",
         ["inspector"] = "INSPECTOR", ["collection"] = "MY COLLECTION", ["random"] = "Random outfit from My items",
+        ["random_catalog"] = "Random outfit from the catalog",
+        ["random_empty_owned"] = "No owned items are available for a random outfit.",
+        ["random_empty_catalog"] = "No wearable catalog items are available.",
+        ["default_body_unavailable"] = "The game’s Classic Short Pants mesh is required to equip shoes with this outfit.",
         ["saved_outfits"] = "SAVED LOOKS", ["save_outfit"] = "Save current look", ["wear_saved"] = "Wear selected look", ["load_saved"] = "Load look", ["delete_saved"] = "Delete look",
         ["current_outfit"] = "YOUR LOOK", ["definition"] = "GAME ITEM DEFINITION",
         ["dyes"] = "GAME DYE COLORS · OPTIONS", ["dye_help"] = "Each item dyes specific areas. Choices are saved; the preview keeps its original colors until those masks are decoded.",
@@ -278,6 +282,10 @@ public sealed class MainViewModel : INotifyPropertyChanged
         ["shoes_add"] = "Отметить как костюм с обувью", ["shoes_remove"] = "Убрать из костюмов с обувью",
         ["favorite_add"] = "Добавить в избранное", ["favorite_remove"] = "Убрать из избранного",
         ["inspector"] = "СВЕДЕНИЯ", ["collection"] = "МОЯ КОЛЛЕКЦИЯ", ["random"] = "Случайный образ из моих предметов",
+        ["random_catalog"] = "Случайный образ из каталога",
+        ["random_empty_owned"] = "Среди моих предметов нет доступной экипировки для случайного образа.",
+        ["random_empty_catalog"] = "В каталоге нет доступной экипировки.",
+        ["default_body_unavailable"] = "Чтобы надеть обувь с этим костюмом, нужен игровой меш базовых коротких штанов.",
         ["saved_outfits"] = "СОХРАНЁННЫЕ ОБРАЗЫ", ["save_outfit"] = "Сохранить текущий образ", ["wear_saved"] = "Надеть выбранный образ", ["load_saved"] = "Загрузить образ", ["delete_saved"] = "Удалить образ",
         ["current_outfit"] = "ВАШ ОБРАЗ", ["definition"] = "ДАННЫЕ ИГРОВОГО ПРЕДМЕТА",
         ["dyes"] = "ЦВЕТА ИГРЫ · ВАРИАНТЫ",
@@ -526,11 +534,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         await LoadItemAsync(entry);
         if (!ReferenceEquals(SelectedItem, entry) || !entry.CanEquip || entry.MeshPath is null) return;
-        var slotItem = GetPrimarySlotItem(entry);
-        if (slotItem.Mesh.Equals("Outfit_None", StringComparison.OrdinalIgnoreCase))
-            _equippedByType.Remove(entry.Definition.Type);
-        else
-            _equippedByType[entry.Definition.Type] = slotItem;
+        if (!ApplyEquipmentSelection(entry)) return;
         RefreshEquippedItems();
         await BuildOutfitAsync();
     }
@@ -551,14 +555,38 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public async Task EquipSelectedAsync()
     {
         if (SelectedItem is not { CanEquip: true } item) return;
-        item = GetPrimarySlotItem(item);
-        var type = item.Definition.Type;
-        if (item.Mesh.Equals("Outfit_None", StringComparison.OrdinalIgnoreCase))
-            _equippedByType.Remove(type);
-        else
-            _equippedByType[type] = item;
+        if (!ApplyEquipmentSelection(item)) return;
         RefreshEquippedItems();
         await BuildOutfitAsync();
+    }
+
+    private bool ApplyEquipmentSelection(WardrobeEntry entry)
+    {
+        var item = GetPrimarySlotItem(entry);
+        var type = item.Definition.Type;
+        if (item.Mesh.Equals("Outfit_None", StringComparison.OrdinalIgnoreCase))
+        {
+            _equippedByType.Remove(type);
+            return true;
+        }
+
+        if (type.Equals("body", StringComparison.OrdinalIgnoreCase) && item.Definition.IsOnesie)
+            _equippedByType.Remove("feet");
+        if (type.Equals("feet", StringComparison.OrdinalIgnoreCase) && !item.Definition.IsDefault
+            && _equippedByType.GetValueOrDefault("body")?.Definition.IsOnesie == true)
+        {
+            var classicPants = _allItems.FirstOrDefault(candidate =>
+                candidate.Name.Equals("CharSkyKid_Body_ClassicShortPants", StringComparison.OrdinalIgnoreCase)
+                && candidate.MeshPath is not null);
+            if (classicPants is null)
+            {
+                StatusText = UiText["default_body_unavailable"];
+                return false;
+            }
+            _equippedByType["body"] = classicPants;
+        }
+        _equippedByType[type] = item;
+        return true;
     }
 
     public async Task UnequipAsync(WardrobeEntry item)
@@ -660,28 +688,35 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }
     }
 
-    public async Task GenerateRandomOwnedOutfitAsync()
+    public async Task GenerateRandomOutfitAsync(bool ownedOnly)
     {
-        var random = new Random();
         var candidates = _allItems
-            .Where(item => item.CanEquip && _ownedItemNames.Contains(item.Name) && item.MeshPath is not null
+            .Where(item => item.CanEquip && item.MeshPath is not null
+                && (ownedOnly ? _ownedItemNames.Contains(item.Name) : item.Definition.InCloset)
                 && !item.Mesh.Equals("Outfit_None", StringComparison.OrdinalIgnoreCase)
                 && ReferenceEquals(item, GetPrimarySlotItem(item)))
             .GroupBy(item => item.Definition.Type, StringComparer.OrdinalIgnoreCase)
-            .Select(group => group.ElementAt(random.Next(group.Count())))
+            .Select(group => group.ElementAt(Random.Shared.Next(group.Count())))
             .ToList();
 
         if (candidates.Count == 0)
         {
-            StatusText = "Mark items as owned before generating a random outfit";
+            StatusText = UiText[ownedOnly ? "random_empty_owned" : "random_empty_catalog"];
             return;
         }
 
+        var chibiMask = _chibiMaskActive ? _equippedByType.GetValueOrDefault("mask") : null;
         _equippedByType.Clear();
-        foreach (var item in candidates) _equippedByType[item.Definition.Type] = item;
+        // Equip an integrated outfit last so its native selection clears footwear.
+        foreach (var item in candidates.OrderBy(item => item.Definition.IsOnesie))
+            ApplyEquipmentSelection(item);
+        if (chibiMask is not null)
+        {
+            _maskBeforeChibi = _equippedByType.GetValueOrDefault("mask");
+            _equippedByType["mask"] = chibiMask;
+        }
         RefreshEquippedItems();
         await BuildOutfitAsync();
-        StatusText = $"Random outfit built from {candidates.Count} owned item categories";
     }
 
     public async Task SaveCurrentOutfitAsync()
@@ -732,12 +767,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
         var saved = requested ?? SelectedSavedOutfit;
         if (saved is null) return;
         _equippedByType.Clear();
-        foreach (var name in saved.ItemNames)
+        var savedItems = saved.ItemNames.Select(name => _allItems.FirstOrDefault(
+            candidate => candidate.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+            .OfType<WardrobeEntry>().Where(item => item.CanEquip && item.MeshPath is not null);
+        foreach (var item in savedItems.OrderBy(item => item.Definition.IsOnesie))
         {
-            var item = _allItems.FirstOrDefault(candidate => candidate.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-            if (item is null || !item.CanEquip || item.MeshPath is null) continue;
-            var primary = GetPrimarySlotItem(item);
-            _equippedByType[primary.Definition.Type] = primary;
+            ApplyEquipmentSelection(item);
         }
         foreach (var item in _equippedByType.Values)
         {
