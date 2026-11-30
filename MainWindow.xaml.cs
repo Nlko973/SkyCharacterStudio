@@ -433,9 +433,14 @@ public partial class MainWindow : Window
             if (_viewModel.SceneParts.Count == 0) throw new InvalidOperationException("Load a character or item into the scene before saving a photo.");
             BitmapSource bitmap;
             if (usingGameRenderer)
-                bitmap = HelixToolkit.Wpf.SharpDX.ViewportExtensions.RenderBitmap(GameShaderViewport,
-                    (int)Math.Ceiling(source.ActualWidth * 3), (int)Math.Ceiling(source.ActualHeight * 3))
-                    ?? throw new InvalidOperationException("The game renderer could not capture the scene.");
+            {
+                var host = GameShaderViewport.RenderHost;
+                if (host is null || !host.IsRendering)
+                    throw new InvalidOperationException("The game renderer is not ready to capture the scene.");
+                bitmap = CaptureShaderPhoto(host, (int)Math.Ceiling(source.ActualWidth * 3),
+                    (int)Math.Ceiling(source.ActualHeight * 3),
+                    () => HelixToolkit.Wpf.SharpDX.ViewportExtensions.RenderBitmap(GameShaderViewport));
+            }
             else
             {
                 var rendered = new RenderTargetBitmap((int)Math.Ceiling(source.ActualWidth * 3), (int)Math.Ceiling(source.ActualHeight * 3), 288, 288, PixelFormats.Pbgra32);
@@ -458,6 +463,23 @@ public partial class MainWindow : Window
             _viewModel.ShaderStatus = $"High-resolution scene photo saved: {savePath}";
         }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Could not save scene photo", MessageBoxButton.OK, MessageBoxImage.Warning); }
+    }
+
+    private static BitmapSource CaptureShaderPhoto(HelixToolkit.SharpDX.IRenderHost host, int width, int height,
+        Func<BitmapSource?> capture)
+    {
+        // Resize takes logical dimensions, while ActualWidth and ActualHeight are device pixels.
+        var originalWidth = (int)Math.Round(host.ActualWidth / host.DpiScale);
+        var originalHeight = (int)Math.Round(host.ActualHeight / host.DpiScale);
+        try
+        {
+            host.Resize(width, height);
+            return capture() ?? throw new InvalidOperationException("The game renderer could not capture the scene.");
+        }
+        finally
+        {
+            host.Resize(originalWidth, originalHeight);
+        }
     }
 
     private void LoadPhotoFolder()
