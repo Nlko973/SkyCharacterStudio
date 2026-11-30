@@ -154,6 +154,55 @@ internal static class SkyAnimationReader
     private static IReadOnlyList<(string Name, int Start, int End, float Speed)> ReadAnimationNames(string path, string packName)
     {
         var data = File.ReadAllBytes(path);
+        return U32(data, 0) == 8 ? ReadVersion8AnimationNames(data, packName) : ReadLegacyAnimationNames(data, packName);
+    }
+
+    private static IReadOnlyList<(string Name, int Start, int End, float Speed)> ReadVersion8AnimationNames(
+        byte[] data, string packName)
+    {
+        var reader = new BufferReader(data);
+        reader.Skip(4);
+        var packCount = reader.ReadCount(10_000);
+        var result = new List<(string Name, int Start, int End, float Speed)>();
+        for (var pack = 0; pack < packCount; pack++)
+        {
+            var matches = reader.ReadNameField().Equals(packName, StringComparison.Ordinal);
+            var clipCount = reader.ReadCount(20_000);
+            for (var clip = 0; clip < clipCount; clip++)
+            {
+                var name = reader.ReadNameField();
+                var start = checked((int)reader.ReadUInt32());
+                var end = checked((int)reader.ReadUInt32());
+                reader.Skip(4); // Animation type
+                var speed = reader.ReadSingle();
+                reader.Skip(11); // Mirror, easing function and power, root motion flags
+                var soundCount = reader.ReadCount(10_000);
+                var effectCount = reader.ReadCount(10_000);
+                for (var sound = 0; sound < soundCount; sound++)
+                {
+                    reader.Skip(4); // Frame
+                    reader.SkipNameField(); // Event
+                    reader.SkipNameField(); // Bone
+                    reader.Skip(33); // Distance, bus, volume, flags, chance, material and weight
+                }
+                for (var effect = 0; effect < effectCount; effect++)
+                {
+                    reader.Skip(8); // Start and end frame
+                    reader.SkipNameField(); // Effect
+                    reader.SkipNameField(); // Bone
+                    reader.Skip(22); // Offset, attachment flags and maximum distance
+                }
+                if (matches && start > 0 && end >= start)
+                    result.Add((name, start, end, float.IsFinite(speed) && speed > 0 ? speed : 1));
+            }
+        }
+        if (reader.Remaining != 0) throw new InvalidDataException("Unexpected data after the AnimationList records.");
+        return result;
+    }
+
+    private static IReadOnlyList<(string Name, int Start, int End, float Speed)> ReadLegacyAnimationNames(
+        byte[] data, string packName)
+    {
         var nameBytes = Encoding.UTF8.GetBytes(packName);
         var key = new byte[4 + nameBytes.Length];
         BitConverter.GetBytes(nameBytes.Length).CopyTo(key, 0);
@@ -304,6 +353,21 @@ internal static class SkyAnimationReader
         public ushort ReadUInt16() { Ensure(data, _offset, 2); var value = BitConverter.ToUInt16(data, _offset); _offset += 2; return value; }
         public float ReadSingle() { Ensure(data, _offset, 4); var value = BitConverter.ToSingle(data, _offset); _offset += 4; return value; }
         public void Skip(int count) { Ensure(data, _offset, count); _offset += count; }
+        public int ReadCount(int maximum)
+        {
+            var value = ReadUInt32();
+            if (value > maximum) throw new InvalidDataException("AnimationList record count or string size is out of range.");
+            return (int)value;
+        }
+        public string ReadNameField()
+        {
+            var length = ReadCount(1024);
+            Ensure(data, _offset, length);
+            var name = Encoding.Latin1.GetString(data, _offset, length);
+            _offset += length;
+            return name;
+        }
+        public void SkipNameField() => Skip(ReadCount(1024));
         public byte[] ReadBytes(int count) { Ensure(data, _offset, count); var value = data.AsSpan(_offset, count).ToArray(); _offset += count; return value; }
         public Vector3 ReadVector3() => new(ReadSingle(), ReadSingle(), ReadSingle());
         public Quaternion ReadQuaternion() => new(ReadSingle(), ReadSingle(), ReadSingle(), ReadSingle());
