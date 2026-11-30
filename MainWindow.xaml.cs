@@ -1700,6 +1700,21 @@ public partial class MainWindow : Window
         foreach (var (name, value) in GetAvatarLightingValues())
             values[name] = value;
         ApplyAvatarShaderOverrides(item, values);
+        if (item.Definition.Type == "wing")
+            values["u_energy"] = BuildAvatarWingEnergy(item, WingEnergySlider.Value)["u_energy"];
+        return values;
+    }
+
+    private static Dictionary<string, Vector4> BuildAvatarWingEnergy(WardrobeEntry item, double charge)
+    {
+        var values = new Dictionary<string, Vector4>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["u_energyCap"] = Vector4.One,
+            ["u_energy"] = new Vector4((float)charge),
+        };
+        ApplyAvatarShaderOverrides(item, values, existingOnly: true);
+        values["u_energy"] = Vector4.Clamp(values["u_energy"], Vector4.Zero,
+            Vector4.Clamp(values["u_energyCap"], Vector4.Zero, Vector4.One));
         return values;
     }
 
@@ -1861,6 +1876,12 @@ public partial class MainWindow : Window
         FillSceneLight.Direction = new Vector3D(Math.Sin(azimuth + Math.PI / 2) * horizontal, Math.Sin(elevation * 0.45), Math.Cos(azimuth + Math.PI / 2) * horizontal);
         var avatarLighting = GetAvatarLightingValues();
         foreach (var (_, material) in _avatarMaterials) material.UpdateValues(avatarLighting);
+    }
+
+    private void WingEnergy_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        foreach (var (part, material) in _avatarMaterials)
+            if (part.Item.Definition.Type == "wing") material.UpdateValues(BuildAvatarWingEnergy(part.Item, e.NewValue));
     }
 
     private static Color ScaleLight(Color source, double intensity) => Color.FromRgb(
