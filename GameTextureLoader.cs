@@ -123,11 +123,13 @@ internal static class GameTextureLoader
         var dds = new byte[checked(148 + totalDataBytes)];
         WriteUInt32(dds, 0, 0x20534444); // "DDS "
         WriteUInt32(dds, 4, 124);
-        WriteUInt32(dds, 8, 0x1 | 0x2 | (bytesPerPixel > 0 ? 0x8u : 0x80000u) | 0x1000 | (storedMipCount > 1 ? 0x20000u : 0u));
+        const uint textureFlags = 0x1 | 0x2 | 0x4 | 0x1000; // CAPS, HEIGHT, WIDTH, PIXELFORMAT
+        var sizeFlag = bytesPerPixel > 0 ? 0x8u : 0x80000u; // PITCH or LINEARSIZE
+        WriteUInt32(dds, 8, textureFlags | sizeFlag | (storedMipCount > 1 ? 0x20000u : 0u));
         WriteUInt32(dds, 12, (uint)height);
         WriteUInt32(dds, 16, (uint)width);
-        var topLinearSize = levels[0].Length;
-        WriteUInt32(dds, 20, (uint)topLinearSize);
+        var topPitchOrLinearSize = bytesPerPixel > 0 ? checked(width * bytesPerPixel) : levels[0].Length;
+        WriteUInt32(dds, 20, (uint)topPitchOrLinearSize);
         WriteUInt32(dds, 28, (uint)storedMipCount);
         WriteUInt32(dds, 76, 32);
         WriteUInt32(dds, 80, 0x4); // DDPF_FOURCC
