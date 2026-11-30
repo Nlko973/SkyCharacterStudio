@@ -8,13 +8,16 @@ namespace SkyCharacterStudio;
 internal sealed class GameAvatarLayeredTextures : IDisposable
 {
     private readonly List<ShaderResourceViewProxy> _owned = [];
+    private SamplerState? _wingEffectSampler;
     public IReadOnlyDictionary<(bool Vertex, int Slot), ShaderResourceView?> Views { get; }
+    public IReadOnlyDictionary<(bool Vertex, int Slot), SamplerState> SamplerOverrides { get; }
 
     public GameAvatarLayeredTextures(Device device, GameAvatarShaderProgram program, WardrobeEntry item,
         IReadOnlyDictionary<string, ShaderResourceView> sceneTextures)
     {
         var authored = GameAvatarTextureLoader.LoadAuthoredForItem(item);
         var views = new Dictionary<(bool Vertex, int Slot), ShaderResourceView?>();
+        var samplerOverrides = new Dictionary<(bool Vertex, int Slot), SamplerState>();
         try
         {
             foreach (var binding in program.Bindings)
@@ -27,6 +30,12 @@ internal sealed class GameAvatarLayeredTextures : IDisposable
                     _owned.Add(proxy);
                     proxy.CreateView(texture, enableAutoGenMipMap: false);
                     views.Add(key, proxy.TextureView ?? throw new InvalidDataException($"Unable to upload {binding.Name}."));
+                    if (item.Definition.Type == "wing"
+                        && GameAvatarTextureLoader.GetWingEffectSampler(binding.Name) is { } descriptor)
+                    {
+                        _wingEffectSampler ??= new SamplerState(device, descriptor);
+                        samplerOverrides.Add(key, _wingEffectSampler);
+                    }
                 }
                 else if (sceneTextures.TryGetValue(binding.Name, out var view))
                 {
@@ -43,6 +52,7 @@ internal sealed class GameAvatarLayeredTextures : IDisposable
                 }
             }
             Views = views;
+            SamplerOverrides = samplerOverrides;
         }
         catch
         {
@@ -56,5 +66,7 @@ internal sealed class GameAvatarLayeredTextures : IDisposable
         for (var i = _owned.Count - 1; i >= 0; i--)
             _owned[i].Dispose();
         _owned.Clear();
+        _wingEffectSampler?.Dispose();
+        _wingEffectSampler = null;
     }
 }

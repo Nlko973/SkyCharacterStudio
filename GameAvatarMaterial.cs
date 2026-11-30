@@ -33,6 +33,7 @@ internal sealed class GameAvatarMaterialCore : MaterialCore
     private readonly Dictionary<string, Matrix4x4> _matrices;
     private readonly IReadOnlyDictionary<string, TextureModel> _textures;
     private readonly object _uniformSync = new();
+    internal bool UseWingEffectSamplers { get; init; }
 
     public GameAvatarMaterialCore(
         GameAvatarShaderProgram program,
@@ -127,7 +128,7 @@ internal sealed class GameAvatarMaterialVariable : MaterialVariable
         _material = material;
         Interlocked.Increment(ref MaterialVariableCount);
         _program = program;
-        _samplers = CreateSamplers(manager, program);
+        _samplers = CreateSamplers(manager, program, material.UseWingEffectSamplers);
         if (program.Bindings.Any(binding => binding.Name.Equals("u_probeCube", StringComparison.OrdinalIgnoreCase))
             && manager is EffectsManager effectsManager && effectsManager.Device is { } device)
             _neutralProbeCube = NeutralProbeCubeCache.Get(device);
@@ -225,7 +226,7 @@ internal sealed class GameAvatarMaterialVariable : MaterialVariable
     }
 
     private static IReadOnlyList<(GameShaderBinding Binding, SamplerStateProxy State)> CreateSamplers(
-        IEffectsManager manager, GameAvatarShaderProgram program)
+        IEffectsManager manager, GameAvatarShaderProgram program, bool useWingEffectSamplers)
     {
         var samplerBindings = program.Bindings
             .Where(binding => binding.ResourceType.Contains("sampler", StringComparison.OrdinalIgnoreCase))
@@ -240,13 +241,14 @@ internal sealed class GameAvatarMaterialVariable : MaterialVariable
                 candidate.Stage.Equals(binding.Stage, StringComparison.OrdinalIgnoreCase)
                 && candidate.Slot == binding.Slot
                 && candidate.ResourceType.Contains("texture", StringComparison.OrdinalIgnoreCase))?.Name;
-            var descriptor = textureName switch
+            var authored = useWingEffectSamplers ? GameAvatarTextureLoader.GetWingEffectSampler(textureName) : null;
+            var descriptor = authored ?? (textureName switch
             {
                 "u_probeCube" => DefaultSamplers.IBLSampler,
                 "u_windPattern" => DefaultSamplers.LinearSamplerWrapAni1,
                 "u_lightPRTex" or "u_lightCSTex" or "u_capeIntegrityNoise" => DefaultSamplers.LinearSamplerClampAni1,
                 _ => DefaultSamplers.LinearSamplerWrapAni4,
-            };
+            });
             var state = stateManager.Register(descriptor)
                 ?? throw new InvalidOperationException($"Could not create sampler for {binding.Name} at s{binding.Slot}.");
             return (binding, state);

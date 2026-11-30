@@ -3,6 +3,7 @@ using System.IO;
 using System.Windows.Media.Imaging;
 using HelixToolkit.Maths;
 using HelixToolkit.SharpDX;
+using SharpDX.Direct3D11;
 using SkyModel.Core.Resources;
 
 namespace SkyCharacterStudio;
@@ -16,6 +17,21 @@ internal static class GameAvatarTextureLoader
     private static readonly TextureModel NeutralLightTexture = new([new Color4(0.5f, 0.5f, 0.5f, 1)], 1, 1);
     private static readonly TextureModel NeutralDepthTexture = new([new Color4(1, 1, 1, 1)], 1, 1);
     private static readonly TextureModel NeutralOpaqueColorTexture = new([new Color4(0, 0, 0, 1)], 1, 1);
+
+    internal static SamplerStateDescription? GetWingEffectSampler(string? textureName) =>
+        textureName is "u_noise" or "u_capeIntegrityNoise"
+            ? new SamplerStateDescription
+            {
+                AddressU = TextureAddressMode.Wrap,
+                AddressV = TextureAddressMode.Wrap,
+                AddressW = TextureAddressMode.Wrap,
+                Filter = Filter.Anisotropic,
+                MaximumAnisotropy = 2,
+                ComparisonFunction = Comparison.Never,
+                MinimumLod = -1000,
+                MaximumLod = 1000,
+            }
+            : null;
 
     public static IReadOnlyDictionary<string, TextureModel> LoadForItem(WardrobeEntry item)
     {
