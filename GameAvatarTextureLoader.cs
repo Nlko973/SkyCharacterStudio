@@ -45,7 +45,14 @@ internal static class GameAvatarTextureLoader
         var diffuse2 = Resolve(item, item.Definition.MaskTexture, material?.MaskTex, material?.Diffuse2Tex);
         var normal = Resolve(item, item.Definition.NormalTexture, material?.NormTex);
         var attrib = Resolve(item, item.Definition.AttributeTexture, material?.AttribTex);
-        var noise = Resolve(item, "Noise2Ch");
+        var noiseName = item.Definition.Type == "wing" ? item.Definition.WingStar switch
+        {
+            "Coin" => "CoinNoise",
+            "Heart" => "HeartNoise",
+            "TGCWireframe" => "TGCWireframeNoise",
+            _ => "FeatherNoise",
+        } : "Noise2Ch";
+        var noise = Resolve(item, noiseName);
         var capeIntegrity = Resolve(item, "CapeIntegrity");
         var windPattern = Resolve(item, "GrassNorTex1");
 
@@ -94,9 +101,7 @@ internal static class GameAvatarTextureLoader
         {
             // Preserve the game's BC block data and authored mip chain, while
             // selecting sRGB/linear sampling from the Avatar material slot.
-            // Avatar shaders explicitly sample Noise2Ch
-            // at high LODs, so rebuilding mips from only the top bitmap changes
-            // glitter and cape-integrity masks.
+            // Preserve the authored filtering inputs for noise and integrity masks.
             return new TextureModel(new MemoryStream(dds, writable: false));
         }
 

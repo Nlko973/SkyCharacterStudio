@@ -56,6 +56,7 @@ public sealed record OutfitDefinition
     [JsonPropertyName("neckScale")] public float[]? NeckScale { get; init; }
     [JsonPropertyName("wingOffset")] public float[]? WingOffset { get; init; }
     [JsonPropertyName("wingScale")] public float[]? WingScale { get; init; }
+    [JsonPropertyName("wingStar")] public string? WingStar { get; init; }
     [JsonPropertyName("footYOffset")] public float? FootYOffset { get; init; }
     [JsonExtensionData] public Dictionary<string, JsonElement>? AdditionalData { get; init; }
 }
