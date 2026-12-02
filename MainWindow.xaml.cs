@@ -1695,7 +1695,7 @@ public partial class MainWindow : Window
                 && !shader.Contains("Fur", StringComparison.OrdinalIgnoreCase));
         var values = new Dictionary<string, Vector4>(StringComparer.OrdinalIgnoreCase)
         {
-            ["u_diffuseColor"] = Vector4.One,
+            ["u_diffuseColor"] = GetAvatarBaseColor(item.Definition),
             ["u_subsurfaceColor"] = new Vector4(0.32f, 0.24f, 0.20f, 1),
             ["u_probeExposure"] = new Vector4(1),
             ["u_normScale"] = new Vector4(item.Definition.NormalScale ?? 1),
@@ -1749,6 +1749,17 @@ public partial class MainWindow : Window
                     values[parameter.Name] = new Vector4(parameter.Value);
     }
 
+    private static Vector4 GetAvatarBaseColor(OutfitDefinition definition) =>
+        definition.Type is "body" or "wing" ? ToNativeOutfitColor(definition.BaseHsv) : Vector4.One;
+
+    private static Vector4 ToNativeOutfitColor(float[]? hsv)
+    {
+        if (hsv is not { Length: 3 }) return Vector4.One;
+        // OutfitDefs colors use the game's full-precision HSV conversion and RGB gamma 2.2.
+        var rgb = GameColorMath.ToRgb(hsv[0], hsv[1] / 100d, hsv[2] / 100d);
+        return new Vector4(MathF.Pow(rgb.X, 2.2f), MathF.Pow(rgb.Y, 2.2f), MathF.Pow(rgb.Z, 2.2f), 1);
+    }
+
     private IReadOnlyDictionary<string, Vector4> GetAvatarLightingValues()
     {
         var azimuth = LightAzimuthSlider.Value * Math.PI / 180;
@@ -1797,12 +1808,7 @@ public partial class MainWindow : Window
     {
         if (dyeable && dye is { Name: not "none", Hsv.Length: >= 3 }) return (GetDyeColor(dye), 1, 0);
         if (item.Definition.ColorOverride)
-        {
-            if (defaultHsv is not { Length: 3 }) return (Vector4.One, 1, 1);
-            // The native OutfitDef parser applies a 2.2 power to the full-precision HSV conversion.
-            var rgb = GameColorMath.ToRgb(defaultHsv[0], defaultHsv[1] / 100d, defaultHsv[2] / 100d);
-            return (new Vector4(MathF.Pow(rgb.X, 2.2f), MathF.Pow(rgb.Y, 2.2f), MathF.Pow(rgb.Z, 2.2f), 1), 1, 1);
-        }
+            return (ToNativeOutfitColor(defaultHsv), 1, 1);
         if (defaultHsv is { Length: >= 3 })
             return (ToLinearShaderColor(GameColorMath.FromHsvData(defaultHsv)), 0, 0);
         return (ToLinearShaderColor(GetItemRenderColor(item)), 0, 0);
