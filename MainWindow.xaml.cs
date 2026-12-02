@@ -1696,7 +1696,7 @@ public partial class MainWindow : Window
         var values = new Dictionary<string, Vector4>(StringComparer.OrdinalIgnoreCase)
         {
             ["u_diffuseColor"] = GetAvatarBaseColor(item.Definition),
-            ["u_subsurfaceColor"] = new Vector4(0.32f, 0.24f, 0.20f, 1),
+            ["u_subsurfaceColor"] = GameAvatarMaterialCore.DefaultSubsurfaceColor,
             ["u_probeExposure"] = new Vector4(1),
             ["u_normScale"] = new Vector4(item.Definition.NormalScale ?? 1),
             ["u_normIntensity"] = new Vector4(item.Definition.NormalIntensity ?? 1),

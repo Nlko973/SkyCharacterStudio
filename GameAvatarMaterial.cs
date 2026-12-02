@@ -19,6 +19,8 @@ internal sealed class GameAvatarMaterial(GameAvatarMaterialCore core) : HelixToo
 internal sealed class GameAvatarMaterialCore : MaterialCore
 {
     internal const float OrdinaryAvatarWindIntensity = 0.13f;
+    // The game uses this vector when a material has no enabled subsurface override.
+    internal static readonly Vector4 DefaultSubsurfaceColor = new(1f, 0.6f, 0.075f, 0.3f);
 
     // Environment wind drift when no ambient or local wind sources are present.
     internal static Vector4 GetWindScrollWithoutSources(double elapsedSeconds)
