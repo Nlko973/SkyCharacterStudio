@@ -788,10 +788,15 @@ public partial class MainWindow : Window
         try
         {
             var animationList = Path.Combine(Path.GetDirectoryName(selected.Path)!, "AnimationList.dat");
-            var clips = await Task.Run(() => SkyAnimationReader.Read(selected.Path, animationList));
+            var segments = await Task.Run(() =>
+            {
+                var clips = SkyAnimationReader.Read(selected.Path, animationList);
+                var icons = GameIconLoader.LoadForClips(selected.Path, clips.Select(clip => clip.Name));
+                return clips.Select(clip => new AnimationSegmentOption(
+                    clip.Name, AnimationGlyph(clip.Name), icons.GetValueOrDefault(clip.Name), clip)).ToList();
+            });
             if (revision != Volatile.Read(ref _animationLoadRevision)) return;
-            _animationSegments = await Task.Run(() => clips.Select(clip => new AnimationSegmentOption(
-                clip.Name, AnimationGlyph(clip.Name), GameIconLoader.LoadForClip(selected.Path, clip.Name), clip)).ToList());
+            _animationSegments = segments;
             AnimationSearchBox.Clear();
             ApplyAnimationSegmentFilter(selectFirst: true);
             AnimationSegmentBox.IsEnabled = AnimationSegmentBox.Items.Count > 0;

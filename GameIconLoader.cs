@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Media;
@@ -34,43 +35,54 @@ internal static class GameIconLoader
         return ConvertAtlasMask(crop, iconHsv);
     }
 
-    public static string? FindEmoteIcon(string animationPackPath, string clipName)
+    public static IReadOnlyDictionary<string, BitmapSource?> LoadForClips(string animationPackPath, IEnumerable<string> clipNames)
+    {
+        var candidates = ReadEmoteIconCandidates(animationPackPath);
+        var bitmaps = new Dictionary<string, BitmapSource?>(StringComparer.OrdinalIgnoreCase);
+        var result = new Dictionary<string, BitmapSource?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var clipName in clipNames)
+        {
+            if (result.ContainsKey(clipName)) continue;
+            var clip = Normalize(clipName);
+            var icon = candidates.FirstOrDefault(candidate => clip.Contains(candidate.Key, StringComparison.Ordinal)).Icon;
+            if (icon is null) continue;
+            if (!bitmaps.TryGetValue(icon, out var bitmap))
+                bitmaps[icon] = bitmap = Load(animationPackPath, icon);
+            result[clipName] = bitmap;
+        }
+        return result;
+    }
+
+    private static (string Key, string Icon)[] ReadEmoteIconCandidates(string animationPackPath)
     {
         var resources = FindResourcesDirectory(animationPackPath);
         var path = resources is null ? null : Path.Combine(resources, "CollectibleDefs.json");
-        if (path is null || !File.Exists(path)) return null;
+        if (path is null || !File.Exists(path)) return [];
         try
         {
-            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
-            var clip = Normalize(clipName);
-            string? bestIcon = null;
-            var bestLength = 0;
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            if (doc.RootElement.ValueKind != JsonValueKind.Array) return [];
+            var candidates = new List<(string Key, string Icon)>();
             foreach (var entry in doc.RootElement.EnumerateArray())
             {
-                if (!entry.TryGetProperty("type", out var typeValue)
-                    || typeValue.ValueKind != System.Text.Json.JsonValueKind.String
-                    || !string.Equals(typeValue.GetString(), "emote", StringComparison.OrdinalIgnoreCase)) continue;
-                if (!entry.TryGetProperty("icon", out var iconValue)) continue;
-                var icon = iconValue.GetString();
+                if (entry.ValueKind != JsonValueKind.Object || !string.Equals(ReadString(entry, "type"), "emote", StringComparison.OrdinalIgnoreCase)) continue;
+                var icon = ReadString(entry, "icon");
                 if (string.IsNullOrWhiteSpace(icon)) continue;
                 foreach (var keyName in new[] { "params", "name" })
                 {
-                    if (!entry.TryGetProperty(keyName, out var keyValue)) continue;
-                    var key = Normalize(keyValue.GetString() ?? string.Empty).Replace("emote", string.Empty, StringComparison.OrdinalIgnoreCase);
-                    if (key.Length < 4 || !clip.Contains(key, StringComparison.OrdinalIgnoreCase)) continue;
-                    if (key.Length > bestLength) { bestLength = key.Length; bestIcon = icon; }
+                    var key = Normalize(ReadString(entry, keyName) ?? string.Empty).Replace("emote", string.Empty, StringComparison.Ordinal);
+                    if (key.Length >= 4) candidates.Add((key, icon));
                 }
             }
-            return bestIcon;
+            return candidates.OrderByDescending(candidate => candidate.Key.Length).ToArray();
         }
-        catch { return null; }
+        catch (JsonException) { return []; }
+        catch (IOException) { return []; }
+        catch (UnauthorizedAccessException) { return []; }
     }
 
-    public static BitmapSource? LoadForClip(string animationPackPath, string clipName)
-    {
-        var icon = FindEmoteIcon(animationPackPath, clipName);
-        return icon is null ? null : Load(animationPackPath, icon);
-    }
+    private static string? ReadString(JsonElement entry, string name) =>
+        entry.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
     private static BitmapSource ConvertAtlasMask(BitmapSource source, float[]? hsv)
     {
