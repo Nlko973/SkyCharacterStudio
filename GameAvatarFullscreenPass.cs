@@ -71,9 +71,12 @@ internal sealed class GameAvatarFullscreenPass : IDisposable
     }
 
     // Sky render-target sampler presets 1 (point) and 2 (linear min/mag).
-    internal static SamplerState CreateTargetSampler(Device device, bool linear) => new(device, new SamplerStateDescription
+    internal static SamplerState CreateTargetSampler(Device device, bool linear) =>
+        CreateClampSampler(device, linear ? Filter.MinMagLinearMipPoint : Filter.MinMagMipPoint);
+
+    internal static SamplerState CreateClampSampler(Device device, Filter filter) => new(device, new SamplerStateDescription
     {
-        Filter = linear ? Filter.MinMagLinearMipPoint : Filter.MinMagMipPoint,
+        Filter = filter,
         AddressU = TextureAddressMode.Clamp,
         AddressV = TextureAddressMode.Clamp,
         AddressW = TextureAddressMode.Clamp,
