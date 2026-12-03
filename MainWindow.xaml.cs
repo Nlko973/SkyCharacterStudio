@@ -30,7 +30,7 @@ internal sealed record AnimationPackOption(string Name, string Path)
         }
     }
 }
-internal sealed record AnimationSegmentOption(string Name, string Glyph, BitmapSource? Icon, SkyAnimationClip Clip);
+internal sealed record AnimationSegmentOption(string Name, bool HasCollectible, BitmapSource? Icon, SkyAnimationClip Clip);
 internal sealed record BackgroundPresetOption(string Key, string Russian, string English)
 {
     public string Label => English;
@@ -66,6 +66,7 @@ public partial class MainWindow : Window
     private readonly List<AnimatedPropBinding> _animatedProps = [];
     private readonly List<AnimatedAvatarBinding> _animatedAvatars = [];
     private List<AnimationSegmentOption> _animationSegments = [];
+    private bool _updatingAnimationSegmentFilter;
     private SkyAnimationClip? _activeAnimation;
     private bool _isPosePlaying;
     private bool _advancingPose;
@@ -733,6 +734,7 @@ public partial class MainWindow : Window
 
     private void LoadAnimationPacks(string installPath)
     {
+        Interlocked.Increment(ref _animationLoadRevision);
         _loadingAnimationPacks = true;
         _activeAnimation = null;
         _isPosePlaying = false;
@@ -782,6 +784,7 @@ public partial class MainWindow : Window
         _animationSegments = [];
         AnimationPlayButton.IsEnabled = false;
         AnimationFrameSlider.IsEnabled = false;
+        AnimationSegmentBox.ItemsSource = null;
         AnimationSegmentBox.IsEnabled = false;
         UpdateAnimationControlText();
         _viewModel.ShaderStatus = $"Loading Sky animation pack {selected.Name}…";
@@ -792,14 +795,16 @@ public partial class MainWindow : Window
             {
                 var clips = SkyAnimationReader.Read(selected.Path, animationList);
                 var icons = GameIconLoader.LoadForClips(selected.Path, clips.Select(clip => clip.Name));
-                return clips.Select(clip => new AnimationSegmentOption(
-                    clip.Name, AnimationGlyph(clip.Name), icons.GetValueOrDefault(clip.Name), clip)).ToList();
+                return clips.Select(clip =>
+                {
+                    var hasCollectible = icons.TryGetValue(clip.Name, out var icon);
+                    return new AnimationSegmentOption(clip.Name, hasCollectible, icon, clip);
+                }).ToList();
             });
             if (revision != Volatile.Read(ref _animationLoadRevision)) return;
             _animationSegments = segments;
             AnimationSearchBox.Clear();
             ApplyAnimationSegmentFilter(selectFirst: true);
-            AnimationSegmentBox.IsEnabled = AnimationSegmentBox.Items.Count > 0;
             if (_animationSegments.Count == 0) _viewModel.ShaderStatus = $"{selected.Name} contains no readable animation clips.";
         }
         catch (Exception ex)
@@ -810,6 +815,11 @@ public partial class MainWindow : Window
     }
 
     private void AnimationSegment_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_updatingAnimationSegmentFilter) UpdateSelectedAnimationSegment();
+    }
+
+    private void UpdateSelectedAnimationSegment()
     {
         if (AnimationSegmentBox.SelectedItem is not AnimationSegmentOption selected)
         {
@@ -830,43 +840,29 @@ public partial class MainWindow : Window
     }
 
     private void AnimationSearch_TextChanged(object sender, TextChangedEventArgs e) => ApplyAnimationSegmentFilter();
-
-    private static string AnimationGlyph(string name)
-    {
-        var value = name.ToLowerInvariant();
-        if (value.Contains("dance") || value.Contains("waltz") || value.Contains("groove")) return "♫";
-        if (value.Contains("walk") || value.Contains("step")) return "♟";
-        if (value.Contains("sit") || value.Contains("rest") || value.Contains("sleep")) return "☾";
-        if (value.Contains("write") || value.Contains("draw") || value.Contains("paint")) return "✎";
-        if (value.Contains("hug") || value.Contains("heart") || value.Contains("love")) return "♡";
-        if (value.Contains("warm") || value.Contains("sun")) return "☀";
-        if (value.Contains("pray") || value.Contains("meditat")) return "✧";
-        if (value.Contains("wave") || value.Contains("hello")) return "⚑";
-        if (value.Contains("fly") || value.Contains("jump")) return "✦";
-        return "◉";
-    }
+    private void AnimationCategory_SelectionChanged(object sender, SelectionChangedEventArgs e) => ApplyAnimationSegmentFilter(selectFirst: true);
 
     private void ApplyAnimationSegmentFilter(bool selectFirst = false)
     {
         if (AnimationSegmentBox is null) return;
         var selected = AnimationSegmentBox.SelectedItem as AnimationSegmentOption;
         var query = AnimationSearchBox?.Text.Trim() ?? string.Empty;
-        var filtered = string.IsNullOrEmpty(query)
-            ? _animationSegments
-            : _animationSegments.Where(option => option.Name.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
-        AnimationSegmentBox.ItemsSource = filtered;
-        var index = selected is null ? -1 : filtered.FindIndex(option => ReferenceEquals(option.Clip, selected.Clip));
-        if (index < 0 && selectFirst && filtered.Count > 0) index = 0;
-        AnimationSegmentBox.SelectedIndex = index;
-        AnimationSegmentBox.IsEnabled = filtered.Count > 0;
-        if (filtered.Count == 0)
+        var category = AnimationCategoryBox?.SelectedIndex;
+        var filtered = _animationSegments.Where(option =>
+            (category != 1 || option.HasCollectible) &&
+            (category != 2 || !option.HasCollectible) &&
+            option.Name.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+        var next = filtered.FirstOrDefault(option => ReferenceEquals(option, selected));
+        if (next is null && selectFirst) next = filtered.FirstOrDefault();
+        _updatingAnimationSegmentFilter = true;
+        try
         {
-            _activeAnimation = null;
-            _isPosePlaying = false;
-            AnimationPlayButton.IsEnabled = false;
-            AnimationFrameSlider.IsEnabled = false;
-            UpdateAnimationControlText();
+            AnimationSegmentBox.ItemsSource = filtered;
+            AnimationSegmentBox.SelectedItem = next;
         }
+        finally { _updatingAnimationSegmentFilter = false; }
+        AnimationSegmentBox.IsEnabled = filtered.Count > 0;
+        if (!ReferenceEquals(next, selected)) UpdateSelectedAnimationSegment();
     }
 
     private async void StaticPose_Click(object sender, RoutedEventArgs e)
@@ -884,7 +880,10 @@ public partial class MainWindow : Window
         _loadingAnimationPacks = true;
         AnimationPackBox.SelectedItem = option;
         _loadingAnimationPacks = false;
-        await LoadAnimationPackAsync(option);
+        var load = LoadAnimationPackAsync(option);
+        var revision = Volatile.Read(ref _animationLoadRevision);
+        await load;
+        if (revision != Volatile.Read(ref _animationLoadRevision)) return;
 
         var candidates = poseNames.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var clip = candidates.Select(candidate => _animationSegments.FirstOrDefault(segment =>
@@ -900,6 +899,7 @@ public partial class MainWindow : Window
         }
 
         AnimationSearchBox.Clear();
+        if (!AnimationSegmentBox.Items.Contains(clip)) AnimationCategoryBox.SelectedIndex = 0;
         AnimationSegmentBox.SelectedItem = clip;
         _isPosePlaying = false;
         if (_activeAnimation is not null)

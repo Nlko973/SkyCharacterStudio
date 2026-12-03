@@ -157,10 +157,28 @@
               <TextBlock Text="{Binding UiText[poses_animations]}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Accent}" Margin="0,0,0,8"/>
               <TextBlock Text="{Binding UiText[animation_label]}" FontSize="10" Foreground="{DynamicResource TextMuted}"/>
               <ComboBox x:Name="AnimationPackBox" DisplayMemberPath="DisplayName" SelectionChanged="AnimationPack_SelectionChanged" Margin="0,4,0,7" Height="29" ToolTip="Sky animation and emote pack"/>
+              <ComboBox x:Name="AnimationCategoryBox" SelectedIndex="0" SelectionChanged="AnimationCategory_SelectionChanged" Margin="0,0,0,6" Height="27"
+                        AutomationProperties.Name="{Binding UiText[animation_category]}">
+                <ComboBoxItem Content="{Binding UiText[animation_all]}"/>
+                <ComboBoxItem Content="{Binding UiText[animation_player]}"/>
+                <ComboBoxItem Content="{Binding UiText[animation_other]}"/>
+              </ComboBox>
               <TextBlock Text="{Binding UiText[animation_search]}" FontSize="9" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,3"/>
               <TextBox x:Name="AnimationSearchBox" TextChanged="AnimationSearch_TextChanged" Margin="0,0,0,6" Height="27" ToolTip="Search animation, emote, or pose"/>
               <ComboBox x:Name="AnimationSegmentBox" SelectionChanged="AnimationSegment_SelectionChanged" Margin="0,0,0,7" Height="29" ToolTip="Animation clip; scrub the frame slider to hold a pose" IsEnabled="False">
-                <ComboBox.ItemTemplate><DataTemplate><DockPanel LastChildFill="True"><Grid Width="30" Height="26" Margin="0,0,3,0"><TextBlock x:Name="ClipGlyph" Text="{Binding Glyph}" FontSize="17" TextAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Accent}" Visibility="Collapsed"/><Image x:Name="ClipIcon" Source="{Binding Icon}" Width="24" Height="24" Stretch="Uniform"/></Grid><TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/></DockPanel><DataTemplate.Triggers><DataTrigger Binding="{Binding Icon}" Value="{x:Null}"><Setter TargetName="ClipIcon" Property="Visibility" Value="Collapsed"/><Setter TargetName="ClipGlyph" Property="Visibility" Value="Visible"/></DataTrigger></DataTemplate.Triggers></DataTemplate></ComboBox.ItemTemplate>
+                <ComboBox.ItemTemplate>
+                  <DataTemplate>
+                    <DockPanel LastChildFill="True">
+                      <Image x:Name="ClipIcon" Source="{Binding Icon}" Width="24" Height="24" Margin="0,0,6,0" Stretch="Uniform"/>
+                      <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
+                    <DataTemplate.Triggers>
+                      <DataTrigger Binding="{Binding Icon}" Value="{x:Null}">
+                        <Setter TargetName="ClipIcon" Property="Visibility" Value="Collapsed"/>
+                      </DataTrigger>
+                    </DataTemplate.Triggers>
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
               </ComboBox>
               <TextBlock Text="{Binding UiText[static_poses]}" FontSize="9" Foreground="{DynamicResource TextMuted}" Margin="0,1,0,4"/>
               <UniformGrid Columns="2" Rows="2" Margin="0,0,0,7">

@@ -265,6 +265,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         ["all"] = "All", ["favorites"] = "Favorites", ["pants"] = "Pants", ["masks"] = "Masks", ["hair"] = "Hair", ["capes"] = "Capes", ["items"] = "Items",
         ["outfits"] = "Outfits", ["shoes"] = "Shoes", ["outfits_shoes"] = "Outfits with shoes", ["face"] = "Face accessories", ["necklaces"] = "Necklaces",
         ["hair_accessories"] = "Hair accessories", ["head_accessories"] = "Head accessories", ["held"] = "Held props", ["furniture"] = "Furniture", ["placeable"] = "Placeable props",
+        ["animation_category"] = "Clip category", ["animation_all"] = "All clips", ["animation_player"] = "Collectible actions", ["animation_other"] = "Other animations and poses",
         ["animation_search"] = "Search animation, emote, or pose", ["static_poses"] = "STATIC POSES", ["pose_stand"] = "Stand", ["pose_sit"] = "Sit", ["pose_squat"] = "Sit 2", ["pose_lie"] = "Lie down",
         ["chibi_mode"] = "Chibi mask", ["chibi_help"] = "Equip Sky's Chibi mask. Character proportions follow the game when its rig morph is supported."
     };
@@ -277,6 +278,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         ["scene_hint"] = "Цветной 3D-предпросмотр со смещениями предметов и скелетной анимацией; игровые маски покраски и освещение ещё уточняются.",
         ["wing_energy"] = "Заряд крыла",
         ["poses_animations"] = "ПОЗЫ И АНИМАЦИИ", ["animation_label"] = "Анимация персонажа", ["animation_help"] = "Выберите кадр, чтобы зафиксировать позу.", ["play"] = "▶  Старт", ["pause"] = "Ⅱ  Пауза", ["frame"] = "Кадр",
+        ["animation_category"] = "Категория клипов", ["animation_all"] = "Все клипы", ["animation_player"] = "Коллекционные действия", ["animation_other"] = "Другие анимации и позы",
         ["animation_search"] = "\u041f\u043e\u0438\u0441\u043a \u044d\u043c\u043e\u0446\u0438\u0438, \u0430\u043d\u0438\u043c\u0430\u0446\u0438\u0438 \u0438\u043b\u0438 \u043f\u043e\u0437\u044b", ["static_poses"] = "\u0421\u0422\u0410\u0422\u0418\u0427\u041d\u042b\u0415 \u041f\u041e\u0417\u044b", ["pose_stand"] = "\u0421\u0442\u043e\u044f\u0442\u044c", ["pose_sit"] = "\u0421\u0438\u0434\u0435\u0442\u044c", ["pose_squat"] = "\u0421\u0438\u0434\u0435\u0442\u044c 2", ["pose_lie"] = "\u041b\u0435\u0436\u0430\u0442\u044c",
         ["chibi_mode"] = "\u0427\u0438\u0431\u0438-\u043c\u0430\u0441\u043a\u0430", ["chibi_help"] = "\u041d\u0430\u0434\u0435\u0442\u044c \u0447\u0438\u0431\u0438-\u043c\u0430\u0441\u043a\u0443 Sky; \u043f\u0440\u043e\u043f\u043e\u0440\u0446\u0438\u0438 \u0442\u0435\u043b\u0430 \u0432 \u044d\u0442\u043e\u043c \u043f\u0440\u0435\u0432\u044c\u044e \u043f\u043e\u043a\u0430 \u043f\u0440\u0438\u0431\u043b\u0438\u0436\u0451\u043d\u044b.",
         ["language"] = "ЯЗЫК", ["theme"] = "ТЕМА", ["wardrobe"] = "КАТАЛОГ ГАРДЕРОБА", ["scan"] = "Сканировать файлы игры", ["search"] = "Поиск предмета, модели или сезона",
