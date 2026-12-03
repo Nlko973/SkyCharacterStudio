@@ -156,16 +156,17 @@
             <StackPanel>
               <TextBlock Text="{Binding UiText[poses_animations]}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Accent}" Margin="0,0,0,8"/>
               <TextBlock Text="{Binding UiText[animation_label]}" FontSize="10" Foreground="{DynamicResource TextMuted}"/>
-              <ComboBox x:Name="AnimationPackBox" DisplayMemberPath="DisplayName" SelectionChanged="AnimationPack_SelectionChanged" Margin="0,4,0,7" Height="29" ToolTip="Sky animation and emote pack"/>
-              <ComboBox x:Name="AnimationCategoryBox" SelectedIndex="0" SelectionChanged="AnimationCategory_SelectionChanged" Margin="0,0,0,6" Height="27"
+              <ComboBox x:Name="AnimationPackBox" DisplayMemberPath="DisplayName" SelectionChanged="AnimationPack_SelectionChanged" Margin="0,4,0,7" Height="29" Padding="9,0" ToolTip="Sky animation and emote pack"/>
+              <ComboBox x:Name="AnimationCategoryBox" SelectedIndex="0" SelectionChanged="AnimationCategory_SelectionChanged" Margin="0,0,0,6" Height="29" Padding="9,0"
                         AutomationProperties.Name="{Binding UiText[animation_category]}">
                 <ComboBoxItem Content="{Binding UiText[animation_all]}"/>
                 <ComboBoxItem Content="{Binding UiText[animation_player]}"/>
                 <ComboBoxItem Content="{Binding UiText[animation_other]}"/>
               </ComboBox>
               <TextBlock Text="{Binding UiText[animation_search]}" FontSize="9" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,3"/>
-              <TextBox x:Name="AnimationSearchBox" TextChanged="AnimationSearch_TextChanged" Margin="0,0,0,6" Height="27" ToolTip="Search animation, emote, or pose"/>
-              <ComboBox x:Name="AnimationSegmentBox" SelectionChanged="AnimationSegment_SelectionChanged" Margin="0,0,0,7" Height="29" ToolTip="Animation clip; scrub the frame slider to hold a pose" IsEnabled="False">
+              <TextBox x:Name="AnimationSearchBox" TextChanged="AnimationSearch_TextChanged" Margin="0,0,0,6" Height="27" Padding="11,0" VerticalContentAlignment="Center"
+                       AutomationProperties.Name="{Binding UiText[animation_search]}" ToolTip="{Binding UiText[animation_search]}"/>
+              <ComboBox x:Name="AnimationSegmentBox" SelectionChanged="AnimationSegment_SelectionChanged" Margin="0,0,0,7" Height="29" Padding="9,0" ToolTip="Animation clip; scrub the frame slider to hold a pose" IsEnabled="False">
                 <ComboBox.ItemTemplate>
                   <DataTemplate>
                     <DockPanel LastChildFill="True">
