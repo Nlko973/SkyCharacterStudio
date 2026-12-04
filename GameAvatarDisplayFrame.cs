@@ -147,8 +147,10 @@ internal sealed class GameAvatarDisplayFrame : IDisposable
             _decode.Draw(context, null, display.CompositeObject, fog.PerPass, fog.PerFrame, _compositeSamplers,
                 _fogOutput.TextureView!, bloom, motionBlur);
             context.OutputMerger.SetTargets(output);
+            // LensDistortion inherits its own clamp sampler, with the same
+            // linear min/mag and nearest-mip settings as the render targets.
             _tonemap.Draw(context, null, display.TonemapObject, fog.PerPass, fog.PerFrame,
-                [_linearTargetSampler, _linearTargetSampler, _linearTargetSampler, display.TonemapDataSampler, display.LensLutSampler],
+                [_linearTargetSampler, _linearTargetSampler, _linearTargetSampler, display.TonemapDataSampler, _linearTargetSampler],
                 _hdrOutput.TextureView!, display.Hud, display.Ldr, display.TonemapData, display.LensLut);
         }
         finally
@@ -181,6 +183,5 @@ internal sealed record GameAvatarDisplayInputs(
     Buffer CompositeObject,
     Buffer TonemapObject,
     SamplerState TonemapDataSampler,
-    SamplerState LensLutSampler,
     GameAvatarBloom? BloomRenderer = null,
     (GameAvatarMotion Renderer, GameAvatarMotionInputs Inputs)? Motion = null);
