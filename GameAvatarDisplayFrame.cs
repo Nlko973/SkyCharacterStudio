@@ -18,6 +18,7 @@ internal sealed class GameAvatarDisplayFrame : IDisposable
     private readonly ShaderResourceViewProxy _hdrOutput;
     private readonly GameAvatarFullscreenPass _decode;
     private readonly GameAvatarFullscreenPass _tonemap;
+    private readonly SamplerState _linearTargetSampler;
     private readonly SamplerState[] _compositeSamplers;
     private readonly GameShaderUniformBlock _frameLayout;
     private readonly int _width;
@@ -35,8 +36,8 @@ internal sealed class GameAvatarDisplayFrame : IDisposable
             _hdrOutput = Own(GameAvatarTransparencyLayer.CreateTarget(device, width, height, Format.R16G16B16A16_Float));
             _decode = Own(new GameAvatarFullscreenPass(device, shaderDirectory, "CompositeHDR",
                 ["u_texFull", "u_bloomTex", "u_texMotionBlur"]));
-            var linear = Own(GameAvatarFullscreenPass.CreateTargetSampler(device, linear: true));
-            _compositeSamplers = [linear, linear, linear];
+            _linearTargetSampler = Own(GameAvatarFullscreenPass.CreateTargetSampler(device, linear: true));
+            _compositeSamplers = [_linearTargetSampler, _linearTargetSampler, _linearTargetSampler];
             _tonemap = Own(new GameAvatarFullscreenPass(device, shaderDirectory, "Tonemap_rec709_sRGB",
                 ["u_hdr", "u_hud", "u_ldr", "u_texTonemapData", "u_lensLUT"]));
         }
@@ -146,7 +147,8 @@ internal sealed class GameAvatarDisplayFrame : IDisposable
             _decode.Draw(context, null, display.CompositeObject, fog.PerPass, fog.PerFrame, _compositeSamplers,
                 _fogOutput.TextureView!, bloom, motionBlur);
             context.OutputMerger.SetTargets(output);
-            _tonemap.Draw(context, null, display.TonemapObject, fog.PerPass, fog.PerFrame, display.TonemapSamplers,
+            _tonemap.Draw(context, null, display.TonemapObject, fog.PerPass, fog.PerFrame,
+                [_linearTargetSampler, _linearTargetSampler, _linearTargetSampler, display.TonemapDataSampler, display.LensLutSampler],
                 _hdrOutput.TextureView!, display.Hud, display.Ldr, display.TonemapData, display.LensLut);
         }
         finally
@@ -178,6 +180,7 @@ internal sealed record GameAvatarDisplayInputs(
     ShaderResourceView LensLut,
     Buffer CompositeObject,
     Buffer TonemapObject,
-    SamplerState[] TonemapSamplers,
+    SamplerState TonemapDataSampler,
+    SamplerState LensLutSampler,
     GameAvatarBloom? BloomRenderer = null,
     (GameAvatarMotion Renderer, GameAvatarMotionInputs Inputs)? Motion = null);
