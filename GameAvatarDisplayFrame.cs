@@ -2,6 +2,7 @@ using System.IO;
 using System.Numerics;
 using System.Windows.Media.Imaging;
 using HelixToolkit.SharpDX.Utilities;
+using SharpDX;
 using SharpDX.Direct3D11;
 using SharpDX.DXGI;
 using Buffer = SharpDX.Direct3D11.Buffer;
@@ -18,13 +19,14 @@ internal sealed class GameAvatarDisplayFrame : IDisposable
     private readonly ShaderResourceViewProxy _hdrOutput;
     private readonly GameAvatarFullscreenPass _decode;
     private readonly GameAvatarFullscreenPass _tonemap;
+    private readonly ShaderResourceView _undistortedLensLut;
     private readonly SamplerState _linearTargetSampler;
     private readonly SamplerState[] _compositeSamplers;
     private readonly GameShaderUniformBlock _frameLayout;
     private readonly int _width;
     private readonly int _height;
 
-    public GameAvatarDisplayFrame(Device device, string shaderDirectory, int width, int height)
+    public GameAvatarDisplayFrame(Device device, string shaderDirectory, int width, int height, float lensViewportAspect)
     {
         _width = width;
         _height = height;
@@ -40,12 +42,49 @@ internal sealed class GameAvatarDisplayFrame : IDisposable
             _compositeSamplers = [_linearTargetSampler, _linearTargetSampler, _linearTargetSampler];
             _tonemap = Own(new GameAvatarFullscreenPass(device, shaderDirectory, "Tonemap_rec709_sRGB",
                 ["u_hdr", "u_hud", "u_ldr", "u_texTonemapData", "u_lensLUT"]));
+            _undistortedLensLut = Own(CreateUndistortedLensLut(device, width, height, lensViewportAspect));
         }
         catch
         {
             Dispose();
             throw;
         }
+    }
+
+    private static ShaderResourceView CreateUndistortedLensLut(Device device, int width, int height, float lensViewportAspect)
+    {
+        if (!float.IsFinite(lensViewportAspect) || lensViewportAspect <= 0)
+            throw new ArgumentOutOfRangeException(nameof(lensViewportAspect));
+
+        const int texelCount = 256;
+        const int rowSize = texelCount * sizeof(uint);
+        // The native soft-disable update takes two reciprocals in float32.
+        var scaledWidth = width / lensViewportAspect;
+        var aspect = 1f / (height / scaledWidth);
+        var green = BitConverter.SingleToUInt32Bits(1f / aspect);
+        var exponent = (green >> 23) & 0xFF;
+        var half = exponent switch
+        {
+            <= 112 => 0u,
+            >= 143 => 0x7C00u,
+            _ => ((exponent - 112) << 10) | ((green >> 13) & 0x3FF),
+        };
+        var texel = (half << 16) | 0x3C00;
+        using var pixels = new DataStream(rowSize, canRead: true, canWrite: true);
+        for (var i = 0; i < texelCount; i++) pixels.Write(texel);
+        var description = new Texture2DDescription
+        {
+            Width = texelCount,
+            Height = 1,
+            MipLevels = 1,
+            ArraySize = 1,
+            Format = Format.R16G16_Float,
+            SampleDescription = new SampleDescription(1, 0),
+            Usage = ResourceUsage.Immutable,
+            BindFlags = BindFlags.ShaderResource,
+        };
+        using var texture = new Texture2D(device, description, [new DataBox(pixels.DataPointer, rowSize, rowSize)]);
+        return new ShaderResourceView(device, texture);
     }
 
     public void RenderWithCamera(DeviceContext context, RenderTargetView output, GameAvatarFogInputs fog,
@@ -151,7 +190,7 @@ internal sealed class GameAvatarDisplayFrame : IDisposable
             // linear min/mag and nearest-mip settings as the render targets.
             _tonemap.Draw(context, null, display.TonemapObject, fog.PerPass, fog.PerFrame,
                 [_linearTargetSampler, _linearTargetSampler, _linearTargetSampler, display.TonemapDataSampler, _linearTargetSampler],
-                _hdrOutput.TextureView!, display.Hud, display.Ldr, display.TonemapData, display.LensLut);
+                _hdrOutput.TextureView!, display.Hud, display.Ldr, display.TonemapData, display.LensLut ?? _undistortedLensLut);
         }
         finally
         {
@@ -179,7 +218,7 @@ internal sealed record GameAvatarDisplayInputs(
     ShaderResourceView Hud,
     ShaderResourceView Ldr,
     ShaderResourceView TonemapData,
-    ShaderResourceView LensLut,
+    ShaderResourceView? LensLut,
     Buffer CompositeObject,
     Buffer TonemapObject,
     SamplerState TonemapDataSampler,
