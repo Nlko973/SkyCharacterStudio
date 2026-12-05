@@ -1,5 +1,7 @@
 ﻿# SkyCharacterStudio
 
+[Русский README](README.ru.md)
+
 **SkyCharacterStudio** is a Windows desktop editor for viewing and editing Sky: Children of the Light character assets.
 
 > **Pre-Alpha:** This project is an early work in progress. Features, compatibility, and stability may change.
