@@ -154,6 +154,9 @@ internal static class GameLevelAtmosphere
 internal sealed class GameLevelAmbience(
     Vector3[] tints, IReadOnlyDictionary<string, Vector3> vectors, IReadOnlyDictionary<string, float> scalars)
 {
+    // The game initializes the atmosphere sphere tangent to the world origin.
+    private static readonly Vector4 EarthPositionAndRadius = new(0, -640_000, 0, 640_000);
+
     public ReadOnlySpan<Vector3> Tints => tints;
     public float Exposure => Scalar("exposure");
 
@@ -180,6 +183,7 @@ internal sealed class GameLevelAmbience(
         var fogHeight = Scalar("fogHeight");
         return new Dictionary<string, Vector4>(StringComparer.Ordinal)
         {
+            ["u_earthPosRad"] = EarthPositionAndRadius,
             ["u_sunDir"] = new Vector4(-sunDirection, 0),
             ["u_sunColor"] = sunColor,
             ["u_atmosphereSunColor"] = sunColor,
