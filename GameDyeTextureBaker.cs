@@ -11,12 +11,13 @@ namespace SkyCharacterStudio;
 /// </summary>
 internal static class GameDyeTextureBaker
 {
-    public static BitmapSource? TryBake(WardrobeEntry item, MeshData mesh, BitmapSource diffuse, BitmapSource mask, bool diffuseIsRamp)
+    public static BitmapSource? TryBake(OutfitPreviewPart part, BitmapSource diffuse, BitmapSource mask, bool diffuseIsRamp)
     {
-        if (!string.Equals(item.Definition.Shader, "AvatarCham", StringComparison.OrdinalIgnoreCase)) return null;
+        if (!string.Equals(part.Item.Definition.Shader, "AvatarCham", StringComparison.OrdinalIgnoreCase)) return null;
+        var item = part.DyeSource;
         if (diffuseIsRamp) return null;
         if (item.Definition.DyeablePrimary is false && item.Definition.DyeableSecondary is false) return null;
-        if (!HasMatchingUvSets(mesh)) return null;
+        if (!HasMatchingUvSets(part.MeshData)) return null;
 
         var primary = item.Definition.DyeablePrimary ? ColorFor(item.PrimaryDyeColorDefinition) : null;
         var secondary = item.Definition.DyeableSecondary ? ColorFor(item.SecondaryDyeColorDefinition) : null;

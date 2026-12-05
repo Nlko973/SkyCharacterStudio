@@ -31,18 +31,25 @@ internal static class GameAvatarUniformBuffers
                 throw new InvalidDataException($"No DXBC constant-buffer binding found for {block.Stage} {block.Name} at b{block.Register}.");
 
             var bytes = new byte[binding.ByteSize];
-            foreach (var field in block.Fields)
-            {
-                if (field.Offset < 0 || field.Offset + field.Size > bytes.Length)
-                    throw new InvalidDataException($"Reflected field {block.Stage}.{field.Name} exceeds its DXBC buffer ({field.Offset}+{field.Size}>{bytes.Length}).");
-                if (field.Type == 0x23 && matrices is not null && matrices.TryGetValue(field.Name, out var matrix))
-                    WriteMatrix(bytes, field, matrix);
-                else if (field.Type != 0x23 && values is not null && values.TryGetValue(field.Name, out var value))
-                    WriteField(bytes, field, value);
-            }
+            Write(block, bytes, values, matrices);
             result.Add(new GameAvatarUniformBuffer(block.Name, block.Stage, block.Register, bytes));
         }
         return result;
+    }
+
+    internal static void Write(GameShaderUniformBlock block, byte[] bytes,
+        IReadOnlyDictionary<string, Vector4>? values, IReadOnlyDictionary<string, Matrix4x4>? matrices = null)
+    {
+        for (var i = 0; i < block.Fields.Count; i++)
+        {
+            var field = block.Fields[i];
+            if (field.Offset < 0 || field.Offset + field.Size > bytes.Length)
+                throw new InvalidDataException($"Reflected field {block.Stage}.{field.Name} exceeds its DXBC buffer ({field.Offset}+{field.Size}>{bytes.Length}).");
+            if (field.Type == 0x23 && matrices is not null && matrices.TryGetValue(field.Name, out var matrix))
+                WriteMatrix(bytes, field, matrix);
+            else if (field.Type != 0x23 && values is not null && values.TryGetValue(field.Name, out var value))
+                WriteField(bytes, field, value);
+        }
     }
 
     private static void WriteField(byte[] target, GameShaderUniformField field, Vector4 value)
@@ -96,43 +103,33 @@ internal sealed record GameAvatarUniformBuffer(string Name, string Stage, int Re
 /// </summary>
 internal sealed class GameAvatarConstantBufferSet
 {
-    private readonly IReadOnlyList<(GameAvatarUniformBuffer Source, ConstantBufferProxy Proxy)> _buffers;
-    private readonly object _sync = new();
+    private readonly (GameShaderUniformBlock Layout, byte[] Data, ConstantBufferProxy Proxy)[] _buffers;
 
-    public GameAvatarConstantBufferSet(IEffectsManager effectsManager, IReadOnlyList<GameAvatarUniformBuffer> buffers)
+    public GameAvatarConstantBufferSet(IEffectsManager effectsManager, GameAvatarShaderProgram program)
     {
         var pool = effectsManager.ConstantBufferPool
             ?? throw new InvalidOperationException("Helix constant-buffer pool is not initialized.");
         var device = effectsManager.Device
             ?? throw new InvalidOperationException("Helix Direct3D device is not initialized.");
 
-        _buffers = buffers.Select(buffer =>
+        var buffers = GameAvatarUniformBuffers.Create(program);
+        _buffers = buffers.Select((buffer, index) =>
         {
             var proxy = pool.Register(buffer.Name, buffer.Data.Length)
                 ?? throw new InvalidOperationException($"Helix could not register constant buffer {buffer.Name}.");
             if (!proxy.Initialized)
                 proxy.CreateBuffer(device);
-            return (buffer, proxy);
+            return (program.UniformBlocks[index], buffer.Data, proxy);
         }).ToArray();
     }
 
-    public void Upload(DeviceContextProxy context)
+    public void Upload(DeviceContextProxy context, IReadOnlyDictionary<string, Vector4> values,
+        IReadOnlyDictionary<string, Matrix4x4> matrices)
     {
-        lock (_sync)
-            foreach (var (source, proxy) in _buffers)
-                proxy.UploadDataToBuffer(context, source.Data, source.Data.Length);
-    }
-
-    public void Update(IReadOnlyList<GameAvatarUniformBuffer> buffers)
-    {
-        lock (_sync)
+        foreach (var (layout, data, proxy) in _buffers)
         {
-            foreach (var (source, _) in _buffers)
-            {
-                var updated = buffers.FirstOrDefault(buffer => buffer.Stage == source.Stage && buffer.Register == source.Register && buffer.Name == source.Name);
-                if (updated is null || updated.Data.Length != source.Data.Length) continue;
-                updated.Data.CopyTo(source.Data, 0);
-            }
+            GameAvatarUniformBuffers.Write(layout, data, values, matrices);
+            proxy.UploadDataToBuffer(context, data, data.Length);
         }
     }
 }

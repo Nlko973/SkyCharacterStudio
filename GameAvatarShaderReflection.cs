@@ -31,10 +31,7 @@ internal static class GameAvatarShaderReflection
         var data = File.ReadAllBytes(reflectionPath);
         var blocks = new List<GameShaderUniformBlock>();
 
-        var frameName = FindAscii(data, "PerFrameUniforms").FirstOrDefault(-1);
-        if (frameName < 0)
-            throw new InvalidDataException("PerFrameUniforms was not found in the Avatar reflection file.");
-        var perFrameVertex = ReadBlock(data, "PerFrameUniforms", "Vertex", 2, frameName + 0x20);
+        var perFrameVertex = ReadFrame(data);
         blocks.Add(perFrameVertex);
         // The game uses the same PerFrameUniforms layout in both stages. The
         // old reader only created the vertex b2 buffer, leaving fragment sun,
@@ -60,22 +57,51 @@ internal static class GameAvatarShaderReflection
         return blocks;
     }
 
-    public static IReadOnlyDictionary<int, string> ReadTextureSlots(string reflectionPath)
+    public static GameShaderUniformBlock ReadFrame(string reflectionPath) => ReadFrame(File.ReadAllBytes(reflectionPath));
+
+    private static GameShaderUniformBlock ReadFrame(byte[] data)
+    {
+        var offset = FindAscii(data, "PerFrameUniforms").FirstOrDefault(-1);
+        if (offset < 0)
+            throw new InvalidDataException("PerFrameUniforms was not found in shader reflection.");
+        return ReadBlock(data, "PerFrameUniforms", "Vertex", 2, offset + 0x20);
+    }
+
+    public static IReadOnlyDictionary<int, string> ReadTextureSlots(string reflectionPath, IReadOnlyList<string>? resources = null)
     {
         var data = File.ReadAllBytes(reflectionPath);
         var result = new Dictionary<int, string>();
-        foreach (var name in TextureResources)
+        foreach (var name in resources ?? TextureResources)
         {
-            var offset = FindAscii(data, name).FirstOrDefault(-1);
-            if (offset < 0 || offset + 31 >= data.Length) continue;
-            var resourceType = data[offset + 30];
+            if (name.Length > 30) continue;
+            // Texture names are zero-padded. A prefix such as u_hud can
+            // also appear earlier in an unrelated uniform's name.
+            var offset = FindAscii(data, name).FirstOrDefault(candidate =>
+                candidate + 31 < data.Length && data[candidate + 30] is 1 or 3
+                && data.AsSpan(candidate + name.Length, 30 - name.Length).IndexOfAnyExcept((byte)0) < 0, -1);
+            if (offset < 0) continue;
             var slot = data[offset + 31];
-            if (resourceType is not (1 or 3)) continue;
             if (result.TryGetValue(slot, out var existing) && !existing.Equals(name, StringComparison.Ordinal))
                 throw new InvalidDataException($"Two game textures share reflected slot t{slot}: {existing} and {name}.");
             result[slot] = name;
         }
         return result;
+    }
+
+    public static void ValidateVertexInputs(string reflectionPath)
+    {
+        var data = File.ReadAllBytes(reflectionPath);
+        string[] names = ["a_position", "a_color", "a_normal", "a_uv0", "a_uv1"];
+        for (var location = 0; location < names.Length; location++)
+        {
+            var name = names[location];
+            var fieldOffset = FindAscii(data, name).FirstOrDefault(offset =>
+                offset + 31 < data.Length && data[offset + name.Length] == 0
+                && data[offset + 28] == (location == 2 ? 3 : 4)
+                && BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(offset + 30, 2)) == location, -1);
+            if (fieldOffset < 0)
+                throw new InvalidDataException($"Avatar reflection does not match the expected vertex input {name} at location {location}.");
+        }
     }
 
     private static GameShaderUniformBlock ReadBlock(byte[] data, string name, string stage, int register, int memberOffset)

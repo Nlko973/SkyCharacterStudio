@@ -36,6 +36,8 @@ public sealed record OutfitDefinition
     [JsonPropertyName("glitter_intensity")] public float? GlitterIntensity { get; init; }
     [JsonPropertyName("glitter_scale")] public float? GlitterScale { get; init; }
     [JsonPropertyName("glitter_size")] public float? GlitterSize { get; init; }
+    [JsonPropertyName("norm_scale")] public float? NormalScale { get; init; }
+    [JsonPropertyName("norm_intensity")] public float? NormalIntensity { get; init; }
     [JsonPropertyName("shader_params")] public ShaderParameterBlock? ShaderParams { get; init; }
     [JsonPropertyName("isOnesie")] public bool IsOnesie { get; init; }
     [JsonPropertyName("hairOffset")] public float[]? HairOffset { get; init; }
@@ -43,6 +45,7 @@ public sealed record OutfitDefinition
     [JsonPropertyName("maskOffset")] public float[]? MaskOffset { get; init; }
     [JsonPropertyName("maskScale")] public float[]? MaskScale { get; init; }
     [JsonPropertyName("propOffset")] public float[]? PropOffset { get; init; }
+    [JsonPropertyName("propRot")] public float[]? PropRotation { get; init; }
     [JsonPropertyName("propScale")] public float[]? PropScale { get; init; }
     [JsonPropertyName("idleAnim")] public string? IdleAnim { get; init; }
     [JsonPropertyName("takeOutAnimSeq")] public string? TakeOutAnimSequence { get; init; }
@@ -53,6 +56,7 @@ public sealed record OutfitDefinition
     [JsonPropertyName("neckScale")] public float[]? NeckScale { get; init; }
     [JsonPropertyName("wingOffset")] public float[]? WingOffset { get; init; }
     [JsonPropertyName("wingScale")] public float[]? WingScale { get; init; }
+    [JsonPropertyName("wingStar")] public string? WingStar { get; init; }
     [JsonPropertyName("footYOffset")] public float? FootYOffset { get; init; }
     [JsonExtensionData] public Dictionary<string, JsonElement>? AdditionalData { get; init; }
 }
@@ -122,6 +126,36 @@ public sealed class WardrobeEntry(OutfitDefinition definition, string? meshPath,
     public DyeColorDefinition? PrimaryDyeColorDefinition => ResolveDyeColor(SelectedPrimaryMainDye, SelectedPrimaryBlendDye);
     public DyeColorDefinition? SecondaryDyeColorDefinition => ResolveDyeColor(SelectedSecondaryMainDye, SelectedSecondaryBlendDye);
     public DyeColorDefinition? SelectedDyeDefinition => PrimaryDyeColorDefinition;
+
+    public void RestoreDyeChoices(SavedDyeChoices? saved = null)
+    {
+        var primaryMain = FindChoice(PrimaryDyeChoices, saved?.PrimaryMain);
+        var primaryBlend = FindChoice(PrimaryDyeChoices, saved?.PrimaryBlend);
+        var secondaryMain = FindChoice(SecondaryDyeChoices, saved?.SecondaryMain);
+        var secondaryBlend = FindChoice(SecondaryDyeChoices, saved?.SecondaryBlend);
+        if (ReferenceEquals(_selectedPrimaryMainDye, primaryMain) &&
+            ReferenceEquals(_selectedPrimaryBlendDye, primaryBlend) &&
+            ReferenceEquals(_selectedSecondaryMainDye, secondaryMain) &&
+            ReferenceEquals(_selectedSecondaryBlendDye, secondaryBlend)) return;
+
+        _selectedPrimaryMainDye = primaryMain;
+        _selectedPrimaryBlendDye = primaryBlend;
+        _selectedSecondaryMainDye = secondaryMain;
+        _selectedSecondaryBlendDye = secondaryBlend;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedPrimaryMainDye)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedPrimaryBlendDye)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedSecondaryMainDye)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedSecondaryBlendDye)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PrimaryDyeColorDefinition)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SecondaryDyeColorDefinition)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedDyeDefinition)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedDyePair)));
+    }
+
+    private static DyeColorChoice? FindChoice(IReadOnlyList<DyeColorChoice> palette, string? name) =>
+        palette.FirstOrDefault(choice => choice.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+        ?? palette.FirstOrDefault(choice => choice.IsNone);
+
     public void ConfigureDyes(IReadOnlyList<DyeColorChoice> primary, IReadOnlyList<DyeColorChoice> secondary, IReadOnlyList<DyeColorDefinition> allDyes)
     {
         _dyeDefinitions = allDyes;
@@ -361,7 +395,10 @@ public static class GameColorMath
         (byte)Math.Clamp((int)MathF.Round(LinearToSrgb(value) * 255f), 0, 255);
 }
 
-public sealed record OutfitPreviewPart(WardrobeEntry Item, SkyModel.Core.Models.MeshData MeshData);
+public sealed record OutfitPreviewPart(WardrobeEntry Item, SkyModel.Core.Models.MeshData MeshData)
+{
+    public WardrobeEntry DyeSource { get; init; } = Item;
+}
 
 internal sealed class ScalarOrVectorConverter : JsonConverter<float[]>
 {

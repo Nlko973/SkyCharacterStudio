@@ -30,7 +30,7 @@ internal sealed record AnimationPackOption(string Name, string Path)
         }
     }
 }
-internal sealed record AnimationSegmentOption(string Name, string Glyph, BitmapSource? Icon, SkyAnimationClip Clip);
+internal sealed record AnimationSegmentOption(string Name, bool HasCollectible, BitmapSource? Icon, SkyAnimationClip Clip);
 internal sealed record BackgroundPresetOption(string Key, string Russian, string English)
 {
     public string Label => English;
@@ -55,23 +55,34 @@ public partial class MainWindow : Window
     private double _distance = 5;
     private Point3D _target;
     private readonly Dictionary<TranslateTransform, double> _scrollingTextures = [];
-    private readonly DateTime _animationEpoch = DateTime.UtcNow;
+    private readonly Stopwatch _animationClock = Stopwatch.StartNew();
     private readonly System.Windows.Threading.DispatcherTimer _animationTimer = new() { Interval = TimeSpan.FromMilliseconds(33) };
     private int _shaderLoadRevision;
     private GameAvatarEffectsManager? _gameEffectsManager;
     private readonly HashSet<WardrobeEntry> _dyeObservedItems = [];
-    private readonly List<GameAvatarMaterialCore> _avatarMaterials = [];
+    private readonly List<(OutfitPreviewPart Part, GameAvatarMaterialCore Material)> _avatarMaterials = [];
+    private readonly List<(OutfitPreviewPart Part, GeometryModel3D Model)> _texturedParts = [];
     private readonly List<AnimatedMeshBinding> _animatedMeshes = [];
     private readonly List<AnimatedPropBinding> _animatedProps = [];
+    private readonly List<AnimatedAvatarBinding> _animatedAvatars = [];
     private List<AnimationSegmentOption> _animationSegments = [];
+    private bool _updatingAnimationSegmentFilter;
     private SkyAnimationClip? _activeAnimation;
     private bool _isPosePlaying;
+    private bool _advancingPose;
+    private double _playbackStartTime;
+    private int _playbackStartFrame;
     private bool _loadingAnimationPacks;
     private int _animationLoadRevision;
 
     public MainWindow()
     {
         InitializeComponent();
+        var avatarScale = GameAvatarGeometryAdapter.MeshToWorldScale;
+        GameShaderMeshVisual.Transform = new ScaleTransform3D(avatarScale, avatarScale, avatarScale);
+        GameShaderCamera.NearPlaneDistance *= avatarScale;
+        GameShaderCamera.FarPlaneDistance *= avatarScale;
+        SceneLayer.SizeChanged += (_, _) => UpdateGameShaderCamera();
         DataContext = _viewModel;
         ApplyTheme(_viewModel.SelectedTheme);
         LoadSceneBackground();
@@ -87,18 +98,24 @@ public partial class MainWindow : Window
         CameraChanged();
         _animationTimer.Tick += (_, _) =>
         {
-            var elapsed = (DateTime.UtcNow - _animationEpoch).TotalSeconds;
+            var elapsed = _animationClock.Elapsed.TotalSeconds;
             var delta = (float)_animationTimer.Interval.TotalSeconds;
             foreach (var (transform, speed) in _scrollingTextures)
                 transform.X = (elapsed * speed) % 1.0;
-            if (GameShaderViewport.Visibility == Visibility.Visible)
-                foreach (var material in _avatarMaterials)
-                    material.UpdateAnimatedValues((float)elapsed, delta);
-            if (_isPosePlaying && _activeAnimation is { FrameCount: > 1 })
+            if (GameShaderViewport.Visibility == Visibility.Visible && _avatarMaterials.Count > 0)
             {
-                var next = (int)AnimationFrameSlider.Value + 1;
-                if (next >= _activeAnimation.FrameCount) next = 0;
-                AnimationFrameSlider.Value = next;
+                var windScroll = GameAvatarMaterialCore.GetWindScrollWithoutSources(elapsed);
+                foreach (var (_, material) in _avatarMaterials)
+                    material.UpdateAnimatedValues((float)elapsed, delta, windScroll);
+                GameShaderViewport.InvalidateRender();
+            }
+            if (_isPosePlaying && _activeAnimation is { FrameCount: > 1 } clip)
+            {
+                var next = clip.PlaybackFrame(_playbackStartFrame, elapsed - _playbackStartTime);
+                if (next == (int)Math.Round(AnimationFrameSlider.Value)) return;
+                _advancingPose = true;
+                try { AnimationFrameSlider.Value = next; }
+                finally { _advancingPose = false; }
             }
         };
         _animationTimer.Start();
@@ -417,9 +434,14 @@ public partial class MainWindow : Window
             if (_viewModel.SceneParts.Count == 0) throw new InvalidOperationException("Load a character or item into the scene before saving a photo.");
             BitmapSource bitmap;
             if (usingGameRenderer)
-                bitmap = HelixToolkit.Wpf.SharpDX.ViewportExtensions.RenderBitmap(GameShaderViewport,
-                    (int)Math.Ceiling(source.ActualWidth * 3), (int)Math.Ceiling(source.ActualHeight * 3))
-                    ?? throw new InvalidOperationException("The game renderer could not capture the scene.");
+            {
+                var host = GameShaderViewport.RenderHost;
+                if (host is null || !host.IsRendering)
+                    throw new InvalidOperationException("The game renderer is not ready to capture the scene.");
+                bitmap = CaptureShaderPhoto(host, (int)Math.Ceiling(source.ActualWidth * 3),
+                    (int)Math.Ceiling(source.ActualHeight * 3),
+                    () => HelixToolkit.Wpf.SharpDX.ViewportExtensions.RenderBitmap(GameShaderViewport));
+            }
             else
             {
                 var rendered = new RenderTargetBitmap((int)Math.Ceiling(source.ActualWidth * 3), (int)Math.Ceiling(source.ActualHeight * 3), 288, 288, PixelFormats.Pbgra32);
@@ -442,6 +464,23 @@ public partial class MainWindow : Window
             _viewModel.ShaderStatus = $"High-resolution scene photo saved: {savePath}";
         }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Could not save scene photo", MessageBoxButton.OK, MessageBoxImage.Warning); }
+    }
+
+    private static BitmapSource CaptureShaderPhoto(HelixToolkit.SharpDX.IRenderHost host, int width, int height,
+        Func<BitmapSource?> capture)
+    {
+        // Resize takes logical dimensions, while ActualWidth and ActualHeight are device pixels.
+        var originalWidth = (int)Math.Round(host.ActualWidth / host.DpiScale);
+        var originalHeight = (int)Math.Round(host.ActualHeight / host.DpiScale);
+        try
+        {
+            host.Resize(width, height);
+            return capture() ?? throw new InvalidOperationException("The game renderer could not capture the scene.");
+        }
+        finally
+        {
+            host.Resize(originalWidth, originalHeight);
+        }
     }
 
     private void LoadPhotoFolder()
@@ -592,7 +631,11 @@ public partial class MainWindow : Window
 
     private void TagBuiltInShoes_Click(object sender, RoutedEventArgs e) => _viewModel.ToggleSelectedBuiltInShoesTag();
 
-    private async void RandomOutfit_Click(object sender, RoutedEventArgs e) => await _viewModel.GenerateRandomOwnedOutfitAsync();
+    private async void RandomOwnedOutfit_Click(object sender, RoutedEventArgs e) =>
+        await _viewModel.GenerateRandomOutfitAsync(ownedOnly: true);
+
+    private async void RandomCatalogOutfit_Click(object sender, RoutedEventArgs e) =>
+        await _viewModel.GenerateRandomOutfitAsync(ownedOnly: false);
 
     private async void SaveOutfit_Click(object sender, RoutedEventArgs e) => await _viewModel.SaveCurrentOutfitAsync();
 
@@ -619,7 +662,7 @@ public partial class MainWindow : Window
         if (e.PropertyName == nameof(MainViewModel.TextureRenderMode)) ApplyTextureRenderMode();
         if (e.PropertyName == nameof(MainViewModel.SelectedItem))
         {
-            ObserveDyeItems(_viewModel.SceneParts.Select(part => part.Item).Append(_viewModel.SelectedItem));
+            ObserveDyeItems(_viewModel.SceneParts.Select(part => part.DyeSource).Append(_viewModel.SelectedItem));
             _ = PrepareSelectedGameShaderAsync();
         }
         if (e.PropertyName == nameof(MainViewModel.SceneParts))
@@ -628,12 +671,13 @@ public partial class MainWindow : Window
             {
                 ShowMeshes(_viewModel.SceneParts);
                 EmptyState.Visibility = Visibility.Collapsed;
-                ObserveDyeItems(_viewModel.SceneParts.Select(part => part.Item));
+                ObserveDyeItems(_viewModel.SceneParts.Select(part => part.DyeSource));
                 _ = PrepareSelectedGameShaderAsync();
             }
             else
             {
                 MeshVisual.Content = null;
+                _texturedParts.Clear();
                 EmptyState.Visibility = Visibility.Visible;
                 ObserveDyeItems(_viewModel.SelectedItem is null ? [] : [_viewModel.SelectedItem]);
                 _ = PrepareSelectedGameShaderAsync();
@@ -644,42 +688,53 @@ public partial class MainWindow : Window
     private void ApplyTextureRenderMode()
     {
         Interlocked.Increment(ref _shaderLoadRevision);
-        if (!_viewModel.UseExperimentalShaderRenderer || _isPosePlaying)
+        if (!_viewModel.UseExperimentalShaderRenderer)
         {
             GameShaderViewport.Visibility = Visibility.Collapsed;
             Viewport.Visibility = Visibility.Visible;
             if (_activeAnimation is not null && _viewModel.SceneParts.Count > 0)
                 RenderAnimationFrame((int)Math.Round(AnimationFrameSlider.Value));
-            _viewModel.ShaderStatus = _isPosePlaying && _viewModel.UseExperimentalShaderRenderer
-                ? "Playing animations use the legacy preview to preserve the animated geometry and cape."
-                : "Legacy texture preview selected.";
+            _viewModel.ShaderStatus = "Legacy texture preview selected.";
             return;
         }
 
         _ = PrepareSelectedGameShaderAsync();
     }
 
-    private void SelectedItemDyeChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    private void ResetDyes_Click(object sender, RoutedEventArgs e)
     {
-        if (e.PropertyName is nameof(WardrobeEntry.SelectedPrimaryMainDye)
-            or nameof(WardrobeEntry.SelectedPrimaryBlendDye)
-            or nameof(WardrobeEntry.SelectedSecondaryMainDye)
-            or nameof(WardrobeEntry.SelectedSecondaryBlendDye))
-        {
-            if (_viewModel.SceneParts.Count > 0) ShowMeshes(_viewModel.SceneParts);
-            _ = RefreshDyePreviewAsync();
-        }
+        if (sender is FrameworkElement { DataContext: WardrobeEntry item })
+            item.RestoreDyeChoices();
     }
 
-    private async Task RefreshDyePreviewAsync()
+    private void SelectedItemDyeChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        await PrepareSelectedGameShaderAsync();
-        if (Viewport.Visibility == Visibility.Visible)
-            _viewModel.ShaderStatus = "Dye choices are saved. The preview applies game mask channels only for AvatarCham items with matching diffuse/mask UVs; unsupported materials keep their original colors.";
+        if (sender is not WardrobeEntry item ||
+            e.PropertyName != nameof(WardrobeEntry.SelectedDyePair)) return;
+
+        foreach (var (part, material) in _avatarMaterials)
+        {
+            if (!ReferenceEquals(item, part.DyeSource)) continue;
+            var values = BuildAvatarDyeValues(item);
+            ApplyAvatarShaderOverrides(part.Item, values, existingOnly: true);
+            material.UpdateValues(values);
+        }
+
+        foreach (var (part, model) in _texturedParts)
+        {
+            if (!ReferenceEquals(item, part.DyeSource)) continue;
+            if (model.Material is MaterialGroup { Children: [DiffuseMaterial { Brush: ImageBrush { RelativeTransform: TranslateTransform scroll } }] })
+                _scrollingTextures.Remove(scroll);
+            var material = BuildItemMaterial(part);
+            model.Material = model.BackMaterial = material;
+        }
+        if (GameShaderViewport.Visibility == Visibility.Visible)
+            GameShaderViewport.InvalidateRender();
     }
 
     private void LoadAnimationPacks(string installPath)
     {
+        Interlocked.Increment(ref _animationLoadRevision);
         _loadingAnimationPacks = true;
         _activeAnimation = null;
         _isPosePlaying = false;
@@ -729,19 +784,27 @@ public partial class MainWindow : Window
         _animationSegments = [];
         AnimationPlayButton.IsEnabled = false;
         AnimationFrameSlider.IsEnabled = false;
+        AnimationSegmentBox.ItemsSource = null;
         AnimationSegmentBox.IsEnabled = false;
         UpdateAnimationControlText();
         _viewModel.ShaderStatus = $"Loading Sky animation pack {selected.Name}…";
         try
         {
             var animationList = Path.Combine(Path.GetDirectoryName(selected.Path)!, "AnimationList.dat");
-            var clips = await Task.Run(() => SkyAnimationReader.Read(selected.Path, animationList));
+            var segments = await Task.Run(() =>
+            {
+                var clips = SkyAnimationReader.Read(selected.Path, animationList);
+                var icons = GameIconLoader.LoadForClips(selected.Path, clips.Select(clip => clip.Name));
+                return clips.Select(clip =>
+                {
+                    var hasCollectible = icons.TryGetValue(clip.Name, out var icon);
+                    return new AnimationSegmentOption(clip.Name, hasCollectible, icon, clip);
+                }).ToList();
+            });
             if (revision != Volatile.Read(ref _animationLoadRevision)) return;
-            _animationSegments = await Task.Run(() => clips.Select(clip => new AnimationSegmentOption(
-                clip.Name, AnimationGlyph(clip.Name), GameIconLoader.LoadForClip(selected.Path, clip.Name), clip)).ToList());
+            _animationSegments = segments;
             AnimationSearchBox.Clear();
             ApplyAnimationSegmentFilter(selectFirst: true);
-            AnimationSegmentBox.IsEnabled = AnimationSegmentBox.Items.Count > 0;
             if (_animationSegments.Count == 0) _viewModel.ShaderStatus = $"{selected.Name} contains no readable animation clips.";
         }
         catch (Exception ex)
@@ -753,6 +816,11 @@ public partial class MainWindow : Window
 
     private void AnimationSegment_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        if (!_updatingAnimationSegmentFilter) UpdateSelectedAnimationSegment();
+    }
+
+    private void UpdateSelectedAnimationSegment()
+    {
         if (AnimationSegmentBox.SelectedItem is not AnimationSegmentOption selected)
         {
             _activeAnimation = null;
@@ -763,51 +831,38 @@ public partial class MainWindow : Window
         _activeAnimation = selected.Clip;
         _isPosePlaying = false;
         RefreshAnimationAvailability();
-        UseAnimatedPreviewViewport();
         AnimationFrameSlider.Maximum = Math.Max(0, selected.Clip.FrameCount - 1);
         AnimationFrameSlider.Value = 0;
         RenderAnimationFrame(0);
-        _viewModel.ShaderStatus = $"{selected.Name}: {selected.Clip.Bones.Count} bones · {selected.Clip.FrameCount} frames at 30 FPS.";
+        var speed = selected.Clip.SpeedMultiplier;
+        var rate = speed == 1 ? $"{SkyAnimationClip.FramesPerSecond} FPS" : $"{SkyAnimationClip.FramesPerSecond} FPS × {speed:g}";
+        _viewModel.ShaderStatus = $"{selected.Name}: {selected.Clip.Bones.Count} bones · {selected.Clip.FrameCount} frames · {rate}";
     }
 
     private void AnimationSearch_TextChanged(object sender, TextChangedEventArgs e) => ApplyAnimationSegmentFilter();
-
-    private static string AnimationGlyph(string name)
-    {
-        var value = name.ToLowerInvariant();
-        if (value.Contains("dance") || value.Contains("waltz") || value.Contains("groove")) return "♫";
-        if (value.Contains("walk") || value.Contains("step")) return "♟";
-        if (value.Contains("sit") || value.Contains("rest") || value.Contains("sleep")) return "☾";
-        if (value.Contains("write") || value.Contains("draw") || value.Contains("paint")) return "✎";
-        if (value.Contains("hug") || value.Contains("heart") || value.Contains("love")) return "♡";
-        if (value.Contains("warm") || value.Contains("sun")) return "☀";
-        if (value.Contains("pray") || value.Contains("meditat")) return "✧";
-        if (value.Contains("wave") || value.Contains("hello")) return "⚑";
-        if (value.Contains("fly") || value.Contains("jump")) return "✦";
-        return "◉";
-    }
+    private void AnimationCategory_SelectionChanged(object sender, SelectionChangedEventArgs e) => ApplyAnimationSegmentFilter(selectFirst: true);
 
     private void ApplyAnimationSegmentFilter(bool selectFirst = false)
     {
         if (AnimationSegmentBox is null) return;
         var selected = AnimationSegmentBox.SelectedItem as AnimationSegmentOption;
         var query = AnimationSearchBox?.Text.Trim() ?? string.Empty;
-        var filtered = string.IsNullOrEmpty(query)
-            ? _animationSegments
-            : _animationSegments.Where(option => option.Name.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
-        AnimationSegmentBox.ItemsSource = filtered;
-        var index = selected is null ? -1 : filtered.FindIndex(option => ReferenceEquals(option.Clip, selected.Clip));
-        if (index < 0 && selectFirst && filtered.Count > 0) index = 0;
-        AnimationSegmentBox.SelectedIndex = index;
-        AnimationSegmentBox.IsEnabled = filtered.Count > 0;
-        if (filtered.Count == 0)
+        var category = AnimationCategoryBox?.SelectedIndex;
+        var filtered = _animationSegments.Where(option =>
+            (category != 1 || option.HasCollectible) &&
+            (category != 2 || !option.HasCollectible) &&
+            option.Name.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+        var next = filtered.FirstOrDefault(option => ReferenceEquals(option, selected));
+        if (next is null && selectFirst) next = filtered.FirstOrDefault();
+        _updatingAnimationSegmentFilter = true;
+        try
         {
-            _activeAnimation = null;
-            _isPosePlaying = false;
-            AnimationPlayButton.IsEnabled = false;
-            AnimationFrameSlider.IsEnabled = false;
-            UpdateAnimationControlText();
+            AnimationSegmentBox.ItemsSource = filtered;
+            AnimationSegmentBox.SelectedItem = next;
         }
+        finally { _updatingAnimationSegmentFilter = false; }
+        AnimationSegmentBox.IsEnabled = filtered.Count > 0;
+        if (!ReferenceEquals(next, selected)) UpdateSelectedAnimationSegment();
     }
 
     private async void StaticPose_Click(object sender, RoutedEventArgs e)
@@ -825,7 +880,10 @@ public partial class MainWindow : Window
         _loadingAnimationPacks = true;
         AnimationPackBox.SelectedItem = option;
         _loadingAnimationPacks = false;
-        await LoadAnimationPackAsync(option);
+        var load = LoadAnimationPackAsync(option);
+        var revision = Volatile.Read(ref _animationLoadRevision);
+        await load;
+        if (revision != Volatile.Read(ref _animationLoadRevision)) return;
 
         var candidates = poseNames.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var clip = candidates.Select(candidate => _animationSegments.FirstOrDefault(segment =>
@@ -841,6 +899,7 @@ public partial class MainWindow : Window
         }
 
         AnimationSearchBox.Clear();
+        if (!AnimationSegmentBox.Items.Contains(clip)) AnimationCategoryBox.SelectedIndex = 0;
         AnimationSegmentBox.SelectedItem = clip;
         _isPosePlaying = false;
         if (_activeAnimation is not null)
@@ -855,34 +914,30 @@ public partial class MainWindow : Window
     private void AnimationPlay_Click(object sender, RoutedEventArgs e)
     {
         if (_activeAnimation is not { FrameCount: > 1 }) return;
-        UseAnimatedPreviewViewport();
         _isPosePlaying = !_isPosePlaying;
+        if (_isPosePlaying) SetPlaybackStart((int)Math.Round(AnimationFrameSlider.Value));
         UpdateAnimationControlText();
+    }
+
+    private void SetPlaybackStart(int frame)
+    {
+        _playbackStartFrame = frame;
+        _playbackStartTime = _animationClock.Elapsed.TotalSeconds;
     }
 
     private void AnimationFrame_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         var frame = (int)Math.Round(e.NewValue);
+        if (_isPosePlaying && !_advancingPose) SetPlaybackStart(frame);
         AnimationFrameText.Text = $"{_viewModel.UiText["frame"]} {frame}";
         if (_activeAnimation is not null && (_animatedMeshes.Count > 0 || _animatedProps.Count > 0))
-        {
-            UseAnimatedPreviewViewport();
             RenderAnimationFrame(frame);
-        }
     }
 
     private void UpdateAnimationControlText()
     {
         AnimationPlayButton.Content = _viewModel.UiText[_isPosePlaying ? "pause" : "play"];
         AnimationFrameText.Text = $"{_viewModel.UiText["frame"]} {(int)Math.Round(AnimationFrameSlider.Value)}";
-    }
-
-    private void UseAnimatedPreviewViewport()
-    {
-        if (GameShaderViewport.Visibility != Visibility.Visible) return;
-        GameShaderViewport.Visibility = Visibility.Collapsed;
-        Viewport.Visibility = Visibility.Visible;
-        _viewModel.ShaderStatus = "Using the textured CPU preview so the selected animation can be applied to the full outfit.";
     }
 
     private bool CanAnimate(SkyAnimationClip? clip)
@@ -916,47 +971,41 @@ public partial class MainWindow : Window
 
     private async Task PrepareSelectedGameShaderAsync()
     {
-        if (!ExperimentalShaderRendererApproved() || _isPosePlaying)
+        if (!ExperimentalShaderRendererApproved())
         {
             GameShaderViewport.Visibility = Visibility.Collapsed;
             Viewport.Visibility = Visibility.Visible;
             _viewModel.ShaderStatus = "Откат: SPIR-V shader renderer не прошёл визуальную проверку; используется прежний текстурный preview.";
-            if (_isPosePlaying)
-                _viewModel.ShaderStatus = "Playing animations use the legacy preview to preserve the animated geometry and cape.";
             return;
         }
 
         var revision = Interlocked.Increment(ref _shaderLoadRevision);
         var item = _viewModel.SelectedItem;
         var parts = _viewModel.SceneParts.Where(part => part.Item.MeshPath is not null).ToList();
-        if (parts.Count == 0 && item?.MeshPath is not null)
-        {
-            var meshData = await Task.Run(() => TgcMeshReader.ReadMesh(item.MeshPath));
-            if (revision != Volatile.Read(ref _shaderLoadRevision) || !ReferenceEquals(_viewModel.SelectedItem, item)) return;
-            parts.Add(new OutfitPreviewPart(item, meshData));
-        }
-        if (parts.Count == 0)
-        {
-            GameShaderViewport.Visibility = Visibility.Collapsed;
-            Viewport.Visibility = Visibility.Visible;
-            _viewModel.ShaderStatus = "Game Avatar shader sources are not loaded";
-            return;
-        }
-
-        var shaderName = parts.Count > 0 && string.IsNullOrWhiteSpace(parts[0].Item.Definition.Shader) ? "Avatar" : parts.FirstOrDefault()?.Item.Definition.Shader ?? "Avatar";
-        _viewModel.ShaderStatus = $"Preparing Sky Avatar shaders for {parts.Count} outfit meshes";
         try
         {
+            if (parts.Count == 0 && item?.MeshPath is not null)
+            {
+                var meshData = await Task.Run(() => TgcMeshReader.ReadMesh(item.MeshPath));
+                if (revision != Volatile.Read(ref _shaderLoadRevision) || !ReferenceEquals(_viewModel.SelectedItem, item)) return;
+                parts.Add(new OutfitPreviewPart(item, meshData));
+            }
+            if (parts.Count == 0)
+            {
+                GameShaderViewport.Visibility = Visibility.Collapsed;
+                Viewport.Visibility = Visibility.Visible;
+                _viewModel.ShaderStatus = "Game Avatar shader sources are not loaded";
+                return;
+            }
+            _viewModel.ShaderStatus = $"Preparing Sky Avatar shaders for {parts.Count} outfit meshes";
             var programs = await Task.Run(() => parts.Select(part => part.Item).Distinct()
                 .Select(partItem => (Item: partItem, Program: GameAvatarShaderCompiler.LoadForMesh(
                     partItem.MeshPath!, string.IsNullOrWhiteSpace(partItem.Definition.Shader) ? "Avatar" : partItem.Definition.Shader)))
                 .ToDictionary(pair => pair.Item, pair => pair.Program));
             if (revision != Volatile.Read(ref _shaderLoadRevision)) return;
-            var oldManager = _gameEffectsManager;
-            _gameEffectsManager = new GameAvatarEffectsManager(programs.Values.DistinctBy(program => program.ShaderName).ToArray());
-            GameShaderViewport.EffectsManager = _gameEffectsManager;
-            GameShaderMeshVisual.Children.Clear();
-            _avatarMaterials.Clear();
+            var materials = new List<(OutfitPreviewPart Part, GameAvatarMaterialCore Material)>(parts.Count);
+            var models = new List<HelixToolkit.Wpf.SharpDX.MeshGeometryModel3D>(parts.Count);
+            var animatedAvatars = new List<AnimatedAvatarBinding>();
             var bufferSummaries = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var textureNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var missingTextureNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -967,11 +1016,12 @@ public partial class MainWindow : Window
             {
                 var partItem = part.Item;
                 var shader = programs[partItem];
-                var values = BuildAvatarShaderValues(partItem);
+                var values = BuildAvatarShaderValues(part);
                 var matrices = BuildAvatarShaderMatrices();
                 var textures = GameAvatarTextureLoader.LoadForItem(partItem);
                 var buffers = GameAvatarUniformBuffers.Create(shader, values, matrices);
-                var posedPositions = _animatedMeshes.FirstOrDefault(binding => ReferenceEquals(binding.Data, part.MeshData))?.Geometry.Positions;
+                var animatedMesh = _animatedMeshes.FirstOrDefault(binding => ReferenceEquals(binding.Data, part.MeshData));
+                var animatedProp = _animatedProps.FirstOrDefault(binding => ReferenceEquals(binding.Data, part.MeshData));
                 foreach (var field in shader.UniformBlocks.SelectMany(block => block.Fields))
                 {
                     if (field.Name.Contains("Dye", StringComparison.OrdinalIgnoreCase)) dyeUniformNames.Add(field.Name);
@@ -984,20 +1034,27 @@ public partial class MainWindow : Window
                     textureNames.Add("u_probeCube (neutral editor fallback)");
                 foreach (var binding in shader.Bindings.Where(binding => binding.ResourceType.Contains("texture", StringComparison.OrdinalIgnoreCase)))
                     if (!textures.ContainsKey(binding.Name) && binding.Name != "u_probeCube") missingTextureNames.Add($"{shader.ShaderName}:{binding.Name}");
-                var materialCore = new GameAvatarMaterialCore(shader, values, matrices, textures);
-                _avatarMaterials.Add(materialCore);
+                var materialCore = new GameAvatarMaterialCore(shader, values, matrices, textures)
+                {
+                    UseWingEffectSamplers = partItem.Definition.Type == "wing",
+                };
+                materials.Add((part, materialCore));
+                var transform = animatedProp?.Model.Transform ?? BuildPartTransform(part, parts, bodyBounds);
+                var geometry = GameAvatarGeometryAdapter.Create(part.MeshData, transform, animatedMesh?.Geometry.Positions);
+                geometry.IsDynamic = animatedMesh is not null || animatedProp is not null;
+                if (geometry.IsDynamic)
+                    animatedAvatars.Add(new AnimatedAvatarBinding(part.MeshData, geometry, animatedMesh, animatedProp, transform));
                 var avatarModel = new HelixToolkit.Wpf.SharpDX.MeshGeometryModel3D
                 {
-                    // The game Avatar shader consumes object-space positions and this
-                    // viewport supplies identity u_model. Bake the OutfitDefs attachment
-                    // transform into the geometry so SPIR-V and WPF previews agree.
-                    Geometry = GameAvatarGeometryAdapter.Create(part.MeshData, BuildPartTransform(part, parts, bodyBounds), posedPositions),
+                    // Keep attachment transforms in authored units. The Avatar
+                    // model matrix converts the assembled rig to world units.
+                    Geometry = geometry,
                     Material = new GameAvatarMaterial(materialCore),
                     IsTransparent = GameAvatarEffectsManager.IsBlendedAvatarShader(shader),
                     IsThrowingShadow = false,
                     EnableViewFrustumCheck = false,
                 };
-                GameShaderMeshVisual.Children.Add(avatarModel);
+                models.Add(avatarModel);
             }
             var missingEnvironmentMaps = missingTextureNames.Where(name =>
                 name.Contains("u_probeCube", StringComparison.OrdinalIgnoreCase)
@@ -1005,16 +1062,31 @@ public partial class MainWindow : Window
                 || name.Contains("u_lightCSTex", StringComparison.OrdinalIgnoreCase)).ToArray();
             if (missingEnvironmentMaps.Length > 0)
                 throw new InvalidOperationException($"Required game lighting maps are missing ({string.Join(", ", missingEnvironmentMaps)}); using the opaque textured preview.");
-            GameShaderCamera.Position = Camera.Position;
-            GameShaderCamera.LookDirection = Camera.LookDirection;
-            GameShaderCamera.UpDirection = Camera.UpDirection;
-            GameShaderCamera.FieldOfView = Camera.FieldOfView;
-            Interlocked.Exchange(ref GameAvatarMaterialVariable.ResourceBindCount, 0);
-            Interlocked.Exchange(ref GameAvatarMaterialVariable.DrawCallCount, 0);
-            Interlocked.Exchange(ref GameAvatarMaterialVariable.MaterialVariableCount, 0);
+
+            var nextManager = new GameAvatarEffectsManager(programs.Values.DistinctBy(program => program.ShaderName).ToArray());
+            var oldManager = _gameEffectsManager;
+            _gameEffectsManager = nextManager;
+            try
+            {
+                GameShaderMeshVisual.Children.Clear();
+                GameShaderViewport.EffectsManager = nextManager;
+                Interlocked.Exchange(ref GameAvatarMaterialVariable.ResourceBindCount, 0);
+                Interlocked.Exchange(ref GameAvatarMaterialVariable.DrawCallCount, 0);
+                Interlocked.Exchange(ref GameAvatarMaterialVariable.MaterialVariableCount, 0);
+                foreach (var model in models)
+                    GameShaderMeshVisual.Children.Add(model);
+                _avatarMaterials.Clear();
+                _avatarMaterials.AddRange(materials);
+                _animatedAvatars.Clear();
+                _animatedAvatars.AddRange(animatedAvatars);
+            }
+            finally
+            {
+                oldManager?.Dispose();
+            }
+            UpdateGameShaderCamera();
             Viewport.Visibility = Visibility.Collapsed;
             GameShaderViewport.Visibility = Visibility.Visible;
-            oldManager?.Dispose();
             VerifyShaderFrameAfterRender(revision);
             var dyeStatus = dyeColorTargets.Contains("u_primaryDyeColor") && dyeColorTargets.Contains("u_secondaryDyeColor")
                 ? $"Dynamic primary/secondary dye colors are reflected; dye masks use {string.Join(", ", dyeUniformNames)}."
@@ -1046,9 +1118,7 @@ public partial class MainWindow : Window
             if (revision != Volatile.Read(ref _shaderLoadRevision) || GameShaderViewport.Visibility != Visibility.Visible) return;
             try
             {
-                // Successful shader compilation only proves that bytecode is
-                // accepted. Check the rendered frame before hiding the known
-                // WPF mesh view; a blank D3D frame must never leave an empty scene.
+                // Check that the active Direct3D viewport drew Avatar fragments.
                 // Capture the live backbuffer at its arranged size. Resizing the
                 // swap chain immediately before inspection can return an empty
                 // capture on some DXGI drivers even though the visible viewport
@@ -1056,16 +1126,9 @@ public partial class MainWindow : Window
                 var frame = HelixToolkit.Wpf.SharpDX.ViewportExtensions.RenderBitmap(GameShaderViewport)
                     ?? throw new InvalidOperationException("The Direct3D viewport returned no frame.");
                 var bgra = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
-                var stride = bgra.PixelWidth * 4;
-                var pixels = new byte[stride * bgra.PixelHeight];
-                bgra.CopyPixels(pixels, stride, 0);
-                var changedPixels = 0;
-                for (var offset = 0; offset + 3 < pixels.Length; offset += 4)
-                {
-                    var difference = Math.Abs(pixels[offset] - 26) + Math.Abs(pixels[offset + 1] - 18) + Math.Abs(pixels[offset + 2] - 16);
-                    if (difference > 36) changedPixels++;
-                }
-                if (changedPixels >= 300) return;
+                var changedPixels = CountShaderForegroundPixels(bgra, GameShaderViewport.BackgroundColor);
+                var drawCalls = Volatile.Read(ref GameAvatarMaterialVariable.DrawCallCount);
+                if (drawCalls > 0 && changedPixels > 0) return;
                 var diagnosticDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SkyCharacterStudio");
                 Directory.CreateDirectory(diagnosticDirectory);
                 var diagnosticPath = Path.Combine(diagnosticDirectory, "shader-frame-diagnostic.png");
@@ -1074,7 +1137,7 @@ public partial class MainWindow : Window
                 using (var stream = File.Create(diagnosticPath)) encoder.Save(stream);
                 var renderHost = GameShaderViewport.RenderHost;
                 var hostState = renderHost is null ? "no render host" : $"rendering={renderHost.IsRendering}, size={renderHost.ActualWidth:0}x{renderHost.ActualHeight:0}";
-                var rendererCounts = $"parts {GameShaderMeshVisual.Children.Count}, materials {Volatile.Read(ref GameAvatarMaterialVariable.MaterialVariableCount)}, resource binds {Volatile.Read(ref GameAvatarMaterialVariable.ResourceBindCount)}, draw calls {Volatile.Read(ref GameAvatarMaterialVariable.DrawCallCount)}; {hostState}";
+                var rendererCounts = $"parts {GameShaderMeshVisual.Children.Count}, materials {Volatile.Read(ref GameAvatarMaterialVariable.MaterialVariableCount)}, resource binds {Volatile.Read(ref GameAvatarMaterialVariable.ResourceBindCount)}, draw calls {drawCalls}; {hostState}";
                 GameShaderViewport.Visibility = Visibility.Collapsed;
                 Viewport.Visibility = Visibility.Visible;
                 _viewModel.ShaderStatus = $"Game shader frame had only {changedPixels} non-background pixels ({rendererCounts}); showing the textured 3D preview. GPU capture: {diagnosticPath}";
@@ -1087,6 +1150,20 @@ public partial class MainWindow : Window
             }
         };
         timer.Start();
+    }
+
+    private static int CountShaderForegroundPixels(BitmapSource bgra, Color background)
+    {
+        var stride = bgra.PixelWidth * 4;
+        var pixels = new byte[stride * bgra.PixelHeight];
+        bgra.CopyPixels(pixels, stride, 0);
+        var changedPixels = 0;
+        for (var offset = 0; offset < pixels.Length; offset += 4)
+            if (Math.Abs(pixels[offset] - background.B) > 1
+                || Math.Abs(pixels[offset + 1] - background.G) > 1
+                || Math.Abs(pixels[offset + 2] - background.R) > 1)
+                changedPixels++;
+        return changedPixels;
     }
 
     private static void ApplyTheme(string theme)
@@ -1114,9 +1191,16 @@ public partial class MainWindow : Window
     private void ShowMeshes(IReadOnlyList<OutfitPreviewPart> parts)
     {
         _scrollingTextures.Clear();
+        _texturedParts.Clear();
         _animatedMeshes.Clear();
         _animatedProps.Clear();
+        _animatedAvatars.Clear();
         var bodyBounds = ComputeBodyBounds(parts);
+        var body = parts.FirstOrDefault(part => part.Item.Definition.Type.Equals("body", StringComparison.OrdinalIgnoreCase));
+        var backBone = _chibiMode ? null : GameAvatarPropAttachment.GetBindBackBone(body?.MeshData);
+        var backLocal = backBone is not null
+            ? GameAvatarPropAttachment.CreateBackLocal(parts.Select(part => part.DyeSource).Distinct())
+            : Matrix4x4.Identity;
         var group = new Model3DGroup();
         var allPositions = new Point3DCollection();
         foreach (var part in parts)
@@ -1124,7 +1208,10 @@ public partial class MainWindow : Window
             var data = part.MeshData;
             var isProp = part.Item.Definition.Type.Equals("prop", StringComparison.OrdinalIgnoreCase)
                 || part.Item.Definition.Type.Equals("instrument", StringComparison.OrdinalIgnoreCase);
-            var transform = BuildPartTransform(part, parts, bodyBounds);
+            var useBackBone = isProp && backBone is not null && data.EmbeddedSkeleton is not { Count: > 0 };
+            Transform3D transform = useBackBone
+                ? new MatrixTransform3D(ToWpfMatrix(GameAvatarPropAttachment.ToPreview(backLocal, backBone!.Value)))
+                : BuildPartTransform(part, parts, bodyBounds);
             var mesh = new MeshGeometry3D();
             foreach (var (x, y, z) in data.Vertices)
             {
@@ -1157,11 +1244,12 @@ public partial class MainWindow : Window
             }
             mesh.Normals = normalCollection;
 
-            var material = BuildItemMaterial(part.Item, data);
+            var material = BuildItemMaterial(part);
             var model = new GeometryModel3D(mesh, material) { BackMaterial = material, Transform = transform };
             group.Children.Add(model);
-            if (isProp && HasItemAnimation(part.Item.Definition))
-                _animatedProps.Add(new AnimatedPropBinding(part.Item.Definition, model, transform));
+            _texturedParts.Add((part, model));
+            if (isProp && (useBackBone || HasItemAnimation(part.Item.Definition)))
+                _animatedProps.Add(new AnimatedPropBinding(data, part.Item.Definition, model, transform, useBackBone ? backLocal : null));
             if (data.EmbeddedSkeleton is { Count: > 0 } && data.BoneWeights.Count == mesh.Positions.Count)
                 _animatedMeshes.Add(new AnimatedMeshBinding(data, mesh));
         }
@@ -1308,59 +1396,11 @@ public partial class MainWindow : Window
         var pose = clip.Frames[frameIndex];
         var nameToIndex = clip.Bones.Select((bone, index) => (bone.Name, index))
             .ToDictionary(pair => pair.Name, pair => pair.index, StringComparer.OrdinalIgnoreCase);
-        var world = new Matrix4x4[clip.Bones.Count];
-        var worldReady = new bool[clip.Bones.Count];
-        var worldActive = new bool[clip.Bones.Count];
-        Matrix4x4 GetWorld(int index)
-        {
-            if (worldReady[index]) return world[index];
-            if (worldActive[index]) return Matrix4x4.Identity;
-            worldActive[index] = true;
-            var localPose = pose[index];
-            var local = Matrix4x4.CreateScale(localPose.Scale)
-                * Matrix4x4.CreateFromQuaternion(localPose.Rotation)
-                * Matrix4x4.CreateTranslation(localPose.Translation);
-            var parent = clip.Bones[index].ParentIndex;
-            world[index] = parent >= 0 && parent < clip.Bones.Count ? local * GetWorld(parent) : local;
-            worldActive[index] = false;
-            worldReady[index] = true;
-            return world[index];
-        }
-        for (var i = 0; i < clip.Bones.Count; i++) _ = GetWorld(i);
+        var world = SkyMeshPose.BuildWorld(clip.Bones, pose);
 
         foreach (var binding in _animatedMeshes)
         {
-            var skeleton = binding.Data.EmbeddedSkeleton!;
-            var skin = new Matrix4x4[skeleton.Count];
-            var mapped = new bool[skeleton.Count];
-            for (var i = 0; i < skeleton.Count; i++)
-            {
-                if (!nameToIndex.TryGetValue(skeleton[i].Name, out var animationBone)) continue;
-                var m = skeleton[i].InverseBindMatrix;
-                if (m.Length < 16) continue;
-                var inverseBind = new Matrix4x4(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7],
-                    m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15]);
-                skin[i] = inverseBind * world[animationBone];
-                mapped[i] = true;
-            }
-
-            var positions = new Point3DCollection(binding.Data.Vertices.Count);
-            for (var vertex = 0; vertex < binding.Data.Vertices.Count; vertex++)
-            {
-                var source = binding.Data.Vertices[vertex];
-                var original = new Vector3(source.X, source.Y, source.Z);
-                var result = Vector3.Zero;
-                var totalWeight = 0f;
-                foreach (var influence in binding.Data.BoneWeights[vertex])
-                {
-                    if ((uint)influence.BoneIndex >= (uint)skin.Length || !mapped[influence.BoneIndex]) continue;
-                    result += Vector3.Transform(original, skin[influence.BoneIndex]) * influence.Weight;
-                    totalWeight += influence.Weight;
-                }
-                if (totalWeight > 1e-5f) result /= totalWeight;
-                else result = original;
-                positions.Add(new Point3D(-result.X, result.Y, -result.Z));
-            }
+            var positions = SkyMeshPose.SkinPositions(binding.Data, nameToIndex, world);
             binding.Geometry.Positions = positions;
             var normals = new Vector3DCollection(positions.Count);
             for (var i = 0; i < positions.Count; i++) normals.Add(new Vector3D());
@@ -1381,11 +1421,14 @@ public partial class MainWindow : Window
                 || pair.Name.Equals("RightHand", StringComparison.OrdinalIgnoreCase))
             .Select(pair => pair.index).DefaultIfEmpty(-1).First();
         var handedness = Matrix4x4.CreateScale(-1, 1, -1);
+        var backBoneIndex = nameToIndex.GetValueOrDefault(GameAvatarPropAttachment.BackBone, -1);
         foreach (var prop in _animatedProps)
         {
             if (!IsItemAnimationClip(clip.Name, prop.Definition) || handIndex < 0)
             {
-                prop.Model.Transform = prop.StowedTransform;
+                prop.Model.Transform = prop.BackLocal is { } localBack && backBoneIndex >= 0
+                    ? new MatrixTransform3D(ToWpfMatrix(GameAvatarPropAttachment.ToPreview(localBack, world[backBoneIndex])))
+                    : prop.StowedTransform;
                 continue;
             }
 
@@ -1402,6 +1445,11 @@ public partial class MainWindow : Window
                 worldTransform *= Matrix4x4.CreateScale(1, 0.84f, 1) * Matrix4x4.CreateTranslation(0, -2, 0);
             prop.Model.Transform = new MatrixTransform3D(ToWpfMatrix(worldTransform));
         }
+
+        if (GameShaderViewport.Visibility == Visibility.Visible)
+            foreach (var avatar in _animatedAvatars)
+                GameAvatarGeometryAdapter.UpdatePose(avatar.Geometry, avatar.Data,
+                    avatar.Prop?.Model.Transform ?? avatar.InitialTransform, avatar.Mesh?.Geometry.Positions);
     }
 
     private static Matrix3D ToWpfMatrix(Matrix4x4 matrix) => new(
@@ -1411,7 +1459,10 @@ public partial class MainWindow : Window
         matrix.M41, matrix.M42, matrix.M43, matrix.M44);
 
     private sealed record AnimatedMeshBinding(MeshData Data, MeshGeometry3D Geometry);
-    private sealed record AnimatedPropBinding(OutfitDefinition Definition, GeometryModel3D Model, Transform3D StowedTransform);
+    private sealed record AnimatedPropBinding(MeshData Data, OutfitDefinition Definition, GeometryModel3D Model,
+        Transform3D StowedTransform, Matrix4x4? BackLocal);
+    private sealed record AnimatedAvatarBinding(MeshData Data, HelixToolkit.SharpDX.MeshGeometry3D Geometry,
+        AnimatedMeshBinding? Mesh, AnimatedPropBinding? Prop, Transform3D InitialTransform);
 
     private static bool HasItemAnimation(OutfitDefinition definition) =>
         !string.IsNullOrWhiteSpace(definition.IdleAnim)
@@ -1424,8 +1475,9 @@ public partial class MainWindow : Window
             .Where(name => !string.IsNullOrWhiteSpace(name))
             .Any(name => clipName.Contains(name!, StringComparison.OrdinalIgnoreCase));
 
-    private Material BuildItemMaterial(WardrobeEntry item, MeshData meshData)
+    private Material BuildItemMaterial(OutfitPreviewPart part)
     {
+        var item = part.Item;
         var definition = item.Definition;
         var diffuseName = definition.DiffuseTexture;
         var resolvedMaterial = item.MeshPath is null ? null : SkyResourceResolver.ResolveMaterial(item.MeshPath);
@@ -1445,7 +1497,7 @@ public partial class MainWindow : Window
                 ?? SkyResourceResolver.FindTextureFile(item.MeshPath, resolvedMaterial?.MaskTex ?? string.Empty)
                 ?? SkyResourceResolver.FindTextureFile(item.MeshPath, resolvedMaterial?.Diffuse2Tex ?? string.Empty);
             if (maskPath is not null && GameTextureLoader.Load(maskPath) is BitmapSource maskBitmap)
-                texture = GameDyeTextureBaker.TryBake(item, meshData, diffuseBitmap, maskBitmap, diffuseIsRamp) ?? texture;
+                texture = GameDyeTextureBaker.TryBake(part, diffuseBitmap, maskBitmap, diffuseIsRamp) ?? texture;
         }
         Brush baseBrush;
         // Keep only the known fallback cases neutral; ordinary outfit ramps are
@@ -1614,51 +1666,103 @@ public partial class MainWindow : Window
         && Math.Abs(offset[0] - 1) < .0001
         && Math.Abs(offset[2]) < .0001;
 
-    private IReadOnlyDictionary<string, Vector4> BuildAvatarShaderValues(WardrobeEntry item)
+    private static Dictionary<string, Vector4> BuildAvatarDyeValues(WardrobeEntry item)
     {
         // DyeColorDefs records encode each game's main/blend pair as one HSV
         // result. Sky.exe supplies the resolved RGB colors through dynamic
         // u_primaryDyeColor/u_secondaryDyeColor shader parameters.
-        var lighting = GetAvatarLightingValues();
-        var values = new Dictionary<string, Vector4>(StringComparer.OrdinalIgnoreCase)
+        var primary = ResolveAvatarDyeChannel(item, item.Definition.DyeablePrimary, item.PrimaryDyeColorDefinition, item.Definition.PrimaryDyeHsv);
+        var secondary = ResolveAvatarDyeChannel(item, item.Definition.DyeableSecondary, item.SecondaryDyeColorDefinition, item.Definition.SecondaryDyeHsv);
+        return new Dictionary<string, Vector4>(StringComparer.OrdinalIgnoreCase)
         {
-            ["u_diffuseColor"] = Vector4.One,
-            ["u_subsurfaceColor"] = new Vector4(0.32f, 0.24f, 0.20f, 1),
             // These reflected color members are what the compiled Avatar shader
             // actually samples for its primary and secondary mask channels.
-            ["u_outfitColor0"] = GetShaderDyeColor(item, item.PrimaryDyeColorDefinition, item.Definition.PrimaryDyeHsv),
-            ["u_patternColor"] = GetShaderDyeColor(item, item.SecondaryDyeColorDefinition, item.Definition.SecondaryDyeHsv),
-            ["u_primaryDyeColor"] = GetDyeColor(item.PrimaryDyeColorDefinition),
-            ["u_secondaryDyeColor"] = GetDyeColor(item.SecondaryDyeColorDefinition),
-            ["u_primaryDyeApply"] = new Vector4(item.Definition.DyeablePrimary && item.PrimaryDyeColorDefinition is not null && item.PrimaryDyeColorDefinition.Name != "none" ? 1 : 0),
-            ["u_secondaryDyeApply"] = new Vector4(item.Definition.DyeableSecondary && item.SecondaryDyeColorDefinition is not null && item.SecondaryDyeColorDefinition.Name != "none" ? 1 : 0),
+            ["u_outfitColor0"] = primary.Color,
+            ["u_patternColor"] = secondary.Color,
+            ["u_primaryDyeColor"] = primary.Apply > 0 ? primary.Color : GetDyeColor(item.PrimaryDyeColorDefinition),
+            ["u_secondaryDyeColor"] = secondary.Apply > 0 ? secondary.Color : GetDyeColor(item.SecondaryDyeColorDefinition),
+            ["u_primaryDyeApply"] = new Vector4(primary.Apply),
+            ["u_secondaryDyeApply"] = new Vector4(secondary.Apply),
             ["u_primaryDyeHighlight"] = Vector4.Zero,
             ["u_secondaryDyeHighlight"] = Vector4.Zero,
-            ["u_primaryDyeIsDefault"] = new Vector4(item.PrimaryDyeColorDefinition is null || item.PrimaryDyeColorDefinition.Name == "none" ? 1 : 0),
-            ["u_secondaryDyeIsDefault"] = new Vector4(item.SecondaryDyeColorDefinition is null || item.SecondaryDyeColorDefinition.Name == "none" ? 1 : 0),
-            ["u_sunDir"] = lighting["u_sunDir"],
-            ["u_sunColor"] = lighting["u_sunColor"],
-            ["u_averageSkyColor"] = lighting["u_averageSkyColor"],
-            ["u_averageSkyboxColor"] = lighting["u_averageSkyboxColor"],
-            ["u_averageProbeColor"] = lighting["u_averageProbeColor"],
+            ["u_primaryDyeIsDefault"] = new Vector4(primary.IsDefault),
+            ["u_secondaryDyeIsDefault"] = new Vector4(secondary.IsDefault),
+        };
+    }
+
+    private IReadOnlyDictionary<string, Vector4> BuildAvatarShaderValues(OutfitPreviewPart part)
+    {
+        var item = part.Item;
+        var elapsed = _animationClock.Elapsed.TotalSeconds;
+        var shader = item.Definition.Shader;
+        var ordinaryAvatar = string.IsNullOrWhiteSpace(shader)
+            || (shader.StartsWith("Avatar", StringComparison.OrdinalIgnoreCase)
+                && !shader.Contains("Fur", StringComparison.OrdinalIgnoreCase));
+        var values = new Dictionary<string, Vector4>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["u_diffuseColor"] = GetAvatarBaseColor(item.Definition),
+            ["u_subsurfaceColor"] = GameAvatarMaterialCore.DefaultSubsurfaceColor,
             ["u_probeExposure"] = new Vector4(1),
-            ["u_normScale"] = new Vector4(1),
-            ["u_normIntensity"] = new Vector4(1),
+            ["u_normScale"] = new Vector4(item.Definition.NormalScale ?? 1),
+            ["u_normIntensity"] = new Vector4(item.Definition.NormalIntensity ?? 1),
             ["u_emissionScale"] = new Vector4(1),
             ["u_glitterIntensity"] = new Vector4(item.Definition.GlitterIntensity ?? 0),
             ["u_glitterScale"] = new Vector4(item.Definition.GlitterScale ?? 1),
             ["u_glitterSize"] = new Vector4(item.Definition.GlitterSize ?? 1),
             ["u_debugRenderMode"] = Vector4.Zero,
+            // A neutral Cham transition preserves the authored material color.
+            ["u_chamAmount"] = Vector4.One,
             ["u_chamScale"] = new Vector4(1),
+            // The native Avatar writer treats an absent energy-cap override as a full cap.
+            ["u_energyCap"] = Vector4.One,
             ["u_capeIntegrity"] = new Vector4(1),
             ["u_opacity"] = new Vector4(1),
-            ["u_time"] = new Vector4((float)(DateTime.UtcNow - _animationEpoch).TotalSeconds),
+            ["u_time"] = new Vector4((float)elapsed),
+            // The editor's ordinary Avatar uses the native reference rig scale.
+            ["u_windIntensity"] = new Vector4(ordinaryAvatar ? GameAvatarMaterialCore.OrdinaryAvatarWindIntensity : 0),
+            ["u_windScroll1"] = GameAvatarMaterialCore.GetWindScrollWithoutSources(elapsed),
         };
+        foreach (var (name, value) in BuildAvatarDyeValues(part.DyeSource))
+            values[name] = value;
+        foreach (var (name, value) in GetAvatarLightingValues())
+            values[name] = value;
+        ApplyAvatarShaderOverrides(item, values);
+        if (item.Definition.Type == "wing")
+            values["u_energy"] = BuildAvatarWingEnergy(item, WingEnergySlider.Value)["u_energy"];
+        return values;
+    }
+
+    private static Dictionary<string, Vector4> BuildAvatarWingEnergy(WardrobeEntry item, double charge)
+    {
+        var values = new Dictionary<string, Vector4>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["u_energyCap"] = Vector4.One,
+            ["u_energy"] = new Vector4((float)charge),
+        };
+        ApplyAvatarShaderOverrides(item, values, existingOnly: true);
+        values["u_energy"] = Vector4.Clamp(values["u_energy"], Vector4.Zero,
+            Vector4.Clamp(values["u_energyCap"], Vector4.Zero, Vector4.One));
+        return values;
+    }
+
+    private static void ApplyAvatarShaderOverrides(WardrobeEntry item, Dictionary<string, Vector4> values, bool existingOnly = false)
+    {
         if (item.Definition.ShaderParams is { Floats.Count: > 0 } shaderParameters)
             foreach (var parameter in shaderParameters.Floats)
-                if (!string.IsNullOrWhiteSpace(parameter.Name) && float.IsFinite(parameter.Value))
+                if (!string.IsNullOrWhiteSpace(parameter.Name) && float.IsFinite(parameter.Value)
+                    && (!existingOnly || values.ContainsKey(parameter.Name)))
                     values[parameter.Name] = new Vector4(parameter.Value);
-        return values;
+    }
+
+    private static Vector4 GetAvatarBaseColor(OutfitDefinition definition) =>
+        definition.Type is "body" or "wing" ? ToNativeOutfitColor(definition.BaseHsv) : Vector4.One;
+
+    private static Vector4 ToNativeOutfitColor(float[]? hsv)
+    {
+        if (hsv is not { Length: 3 }) return Vector4.One;
+        // OutfitDefs colors use the game's full-precision HSV conversion and RGB gamma 2.2.
+        var rgb = GameColorMath.ToRgb(hsv[0], hsv[1] / 100d, hsv[2] / 100d);
+        return new Vector4(MathF.Pow(rgb.X, 2.2f), MathF.Pow(rgb.Y, 2.2f), MathF.Pow(rgb.Z, 2.2f), 1);
     }
 
     private IReadOnlyDictionary<string, Vector4> GetAvatarLightingValues()
@@ -1693,7 +1797,7 @@ public partial class MainWindow : Window
             ["u_sunColor"] = new Vector4(keyColor, 0),
             ["u_averageSkyColor"] = new Vector4(skyColor, 0),
             ["u_averageSkyboxColor"] = new Vector4(skyColor, 0),
-            ["u_averageProbeColor"] = new Vector4(skyColor, 1),
+            ["u_averageProbeColor"] = GameAvatarProbeTexture.CreateAverageColor(skyColor),
             ["u_probeShR0"] = new Vector4(probeL0.X, 0, 0, 0),
             ["u_probeShR1"] = Vector4.Zero,
             ["u_probeShG0"] = new Vector4(probeL0.Y, 0, 0, 0),
@@ -1704,17 +1808,15 @@ public partial class MainWindow : Window
         };
     }
 
-    private static Vector4 GetShaderDyeColor(WardrobeEntry item, DyeColorDefinition? dye, float[]? defaultHsv)
+    private static (Vector4 Color, float Apply, float IsDefault) ResolveAvatarDyeChannel(
+        WardrobeEntry item, bool dyeable, DyeColorDefinition? dye, float[]? defaultHsv)
     {
-        if (dye is { Name: not "none", Hsv.Length: >= 3 }) return GetDyeColor(dye);
+        if (dyeable && dye is { Name: not "none", Hsv.Length: >= 3 }) return (GetDyeColor(dye), 1, 0);
+        if (item.Definition.ColorOverride)
+            return (ToNativeOutfitColor(defaultHsv), 1, 1);
         if (defaultHsv is { Length: >= 3 })
-        {
-            var color = GameColorMath.FromHsvData(defaultHsv);
-            return ToLinearShaderColor(color);
-        }
-
-        var preview = GetItemRenderColor(item);
-        return ToLinearShaderColor(preview);
+            return (ToLinearShaderColor(GameColorMath.FromHsvData(defaultHsv)), 0, 0);
+        return (ToLinearShaderColor(GetItemRenderColor(item)), 0, 0);
     }
 
     private static Vector4 GetDyeColor(DyeColorDefinition? dye)
@@ -1733,13 +1835,15 @@ public partial class MainWindow : Window
 
     private IReadOnlyDictionary<string, Matrix4x4> BuildAvatarShaderMatrices()
     {
-        var width = Math.Max(1, Viewport.ActualWidth);
-        var height = Math.Max(1, Viewport.ActualHeight);
-        var eye = new Vector3((float)Camera.Position.X, (float)Camera.Position.Y, (float)Camera.Position.Z);
-        var target = new Vector3((float)(Camera.Position.X + Camera.LookDirection.X), (float)(Camera.Position.Y + Camera.LookDirection.Y), (float)(Camera.Position.Z + Camera.LookDirection.Z));
-        var up = new Vector3((float)Camera.UpDirection.X, (float)Camera.UpDirection.Y, (float)Camera.UpDirection.Z);
+        var position = GameShaderCamera.Position;
+        var look = GameShaderCamera.LookDirection;
+        var eye = new Vector3((float)position.X, (float)position.Y, (float)position.Z);
+        var target = eye + new Vector3((float)look.X, (float)look.Y, (float)look.Z);
+        var upDirection = GameShaderCamera.UpDirection;
+        var up = new Vector3((float)upDirection.X, (float)upDirection.Y, (float)upDirection.Z);
         var view = Matrix4x4.CreateLookAt(eye, target, up);
-        var projection = Matrix4x4.CreatePerspectiveFieldOfView((float)(Camera.FieldOfView * Math.PI / 180), (float)(width / height), 0.01f, 10000f);
+        var projection = Matrix4x4.CreatePerspectiveFieldOfView((float)(GameShaderCamera.FieldOfView * Math.PI / 180),
+            (float)SceneAspectRatio, (float)GameShaderCamera.NearPlaneDistance, (float)GameShaderCamera.FarPlaneDistance);
         var viewProjection = view * projection;
         Matrix4x4.Invert(viewProjection, out var inverseViewProjection);
         return new Dictionary<string, Matrix4x4>(StringComparer.OrdinalIgnoreCase)
@@ -1748,7 +1852,7 @@ public partial class MainWindow : Window
             // multiplies row vectors (mul(position, matrix)). System.Numerics
             // builds the same row-vector matrices, so transposing here moved
             // every vertex outside the clip volume and produced a blank frame.
-            ["u_model"] = Matrix4x4.Identity,
+            ["u_model"] = GameAvatarGeometryAdapter.NativeModelMatrix,
             ["u_view"] = view,
             ["u_proj"] = projection,
             ["u_viewProj"] = viewProjection,
@@ -1770,14 +1874,20 @@ public partial class MainWindow : Window
 
     private void Viewport_MouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton != MouseButton.Left) return;
-        _orbiting = true; _lastMouse = e.GetPosition(Viewport); Viewport.CaptureMouse();
+        if (e.ChangedButton != MouseButton.Left || sender is not UIElement viewport || !viewport.CaptureMouse()) return;
+        _orbiting = true;
+        _lastMouse = e.GetPosition(SceneLayer);
     }
-    private void Viewport_MouseUp(object sender, MouseButtonEventArgs e) { _orbiting = false; Viewport.ReleaseMouseCapture(); }
+    private void Viewport_MouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left || sender is not UIElement viewport) return;
+        _orbiting = false;
+        viewport.ReleaseMouseCapture();
+    }
     private void Viewport_MouseMove(object sender, MouseEventArgs e)
     {
-        if (!_orbiting) return;
-        var p = e.GetPosition(Viewport); var delta = p - _lastMouse; _lastMouse = p;
+        if (!_orbiting || !ReferenceEquals(Mouse.Captured, sender)) return;
+        var p = e.GetPosition(SceneLayer); var delta = p - _lastMouse; _lastMouse = p;
         _yaw += delta.X * 0.009; _pitch = Math.Clamp(_pitch - delta.Y * 0.009, -1.45, 1.45); CameraChanged();
     }
     private void Viewport_MouseWheel(object sender, MouseWheelEventArgs e) { _distance = Math.Clamp(_distance * Math.Exp(-e.Delta * 0.001), 0.05, 100000); CameraChanged(); }
@@ -1798,7 +1908,13 @@ public partial class MainWindow : Window
         KeySceneLight.Direction = new Vector3D(-Math.Sin(azimuth) * horizontal, -Math.Sin(elevation), -Math.Cos(azimuth) * horizontal);
         FillSceneLight.Direction = new Vector3D(Math.Sin(azimuth + Math.PI / 2) * horizontal, Math.Sin(elevation * 0.45), Math.Cos(azimuth + Math.PI / 2) * horizontal);
         var avatarLighting = GetAvatarLightingValues();
-        foreach (var material in _avatarMaterials) material.UpdateValues(avatarLighting);
+        foreach (var (_, material) in _avatarMaterials) material.UpdateValues(avatarLighting);
+    }
+
+    private void WingEnergy_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        foreach (var (part, material) in _avatarMaterials)
+            if (part.Item.Definition.Type == "wing") material.UpdateValues(BuildAvatarWingEnergy(part.Item, e.NewValue));
     }
 
     private static Color ScaleLight(Color source, double intensity) => Color.FromRgb(
@@ -1813,16 +1929,19 @@ public partial class MainWindow : Window
         Camera.Position = _target - direction * _distance;
         Camera.LookDirection = _target - Camera.Position;
         Camera.UpDirection = new Vector3D(0, 1, 0);
-        if (GameShaderCamera is not null)
-        {
-            GameShaderCamera.Position = Camera.Position;
-            GameShaderCamera.LookDirection = Camera.LookDirection;
-            GameShaderCamera.UpDirection = Camera.UpDirection;
-            if (_avatarMaterials.Count > 0)
-            {
-                var matrices = BuildAvatarShaderMatrices();
-                foreach (var material in _avatarMaterials) material.UpdateMatrices(matrices);
-            }
-        }
+        if (GameShaderCamera is not null) UpdateGameShaderCamera();
     }
+
+    private void UpdateGameShaderCamera()
+    {
+        var scale = GameAvatarGeometryAdapter.MeshToWorldScale;
+        var position = Camera.Position;
+        GameShaderCamera.Position = new Point3D(position.X * scale, position.Y * scale, position.Z * scale);
+        GameShaderCamera.LookDirection = Camera.LookDirection * scale;
+        GameShaderCamera.UpDirection = Camera.UpDirection;
+        // WPF expresses this angle horizontally; Helix uses the vertical angle.
+        GameShaderCamera.FieldOfView = GameAvatarFrameCamera.VerticalFieldOfViewDegrees(Camera.FieldOfView, SceneAspectRatio);
+    }
+
+    private double SceneAspectRatio => Math.Max(1, SceneLayer.ActualWidth) / Math.Max(1, SceneLayer.ActualHeight);
 }

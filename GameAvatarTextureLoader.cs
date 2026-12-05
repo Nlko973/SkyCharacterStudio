@@ -3,6 +3,7 @@ using System.IO;
 using System.Windows.Media.Imaging;
 using HelixToolkit.Maths;
 using HelixToolkit.SharpDX;
+using SharpDX.Direct3D11;
 using SkyModel.Core.Resources;
 
 namespace SkyCharacterStudio;
@@ -17,7 +18,40 @@ internal static class GameAvatarTextureLoader
     private static readonly TextureModel NeutralDepthTexture = new([new Color4(1, 1, 1, 1)], 1, 1);
     private static readonly TextureModel NeutralOpaqueColorTexture = new([new Color4(0, 0, 0, 1)], 1, 1);
 
+    internal static SamplerStateDescription? GetWingEffectSampler(string? textureName) =>
+        textureName is "u_noise" or "u_capeIntegrityNoise"
+            ? new SamplerStateDescription
+            {
+                AddressU = TextureAddressMode.Wrap,
+                AddressV = TextureAddressMode.Wrap,
+                AddressW = TextureAddressMode.Wrap,
+                Filter = Filter.Anisotropic,
+                MaximumAnisotropy = 2,
+                ComparisonFunction = Comparison.Never,
+                MinimumLod = -1000,
+                MaximumLod = 1000,
+            }
+            : null;
+
     public static IReadOnlyDictionary<string, TextureModel> LoadForItem(WardrobeEntry item)
+    {
+        var result = LoadAuthoredTextures(item);
+        if (item.MeshPath is null) return result;
+
+        // The standalone viewport supplies its existing preview substitutes.
+        result.TryAdd("u_diffuse2Tex", BlackTexture);
+        result.TryAdd("u_normTex", FlatNormalTexture);
+        result.TryAdd("u_lightPRTex", NeutralLightTexture);
+        result.TryAdd("u_lightCSTex", NeutralLightTexture);
+        result.TryAdd("u_opaqueDepth", NeutralDepthTexture);
+        result.TryAdd("u_opaqueColor", NeutralOpaqueColorTexture);
+        return result;
+    }
+
+    internal static IReadOnlyDictionary<string, TextureModel> LoadAuthoredForItem(WardrobeEntry item) =>
+        LoadAuthoredTextures(item);
+
+    private static Dictionary<string, TextureModel> LoadAuthoredTextures(WardrobeEntry item)
     {
         var result = new Dictionary<string, TextureModel>(StringComparer.OrdinalIgnoreCase);
         if (item.MeshPath is null) return result;
@@ -27,27 +61,27 @@ internal static class GameAvatarTextureLoader
         var diffuse2 = Resolve(item, item.Definition.MaskTexture, material?.MaskTex, material?.Diffuse2Tex);
         var normal = Resolve(item, item.Definition.NormalTexture, material?.NormTex);
         var attrib = Resolve(item, item.Definition.AttributeTexture, material?.AttribTex);
-        var noise = Resolve(item, "Noise2Ch");
+        var noiseName = item.Definition.Type == "wing" ? item.Definition.WingStar switch
+        {
+            "Coin" => "CoinNoise",
+            "Heart" => "HeartNoise",
+            "TGCWireframe" => "TGCWireframeNoise",
+            _ => "FeatherNoise",
+        } : "Noise2Ch";
+        var noise = Resolve(item, noiseName);
         var capeIntegrity = Resolve(item, "CapeIntegrity");
+        var windPattern = Resolve(item, "GrassNorTex1");
 
         // The game samples diffuse/albedo in sRGB and the GPU converts it to
         // linear before lighting. Mask, normal, and packed attribute maps are
         // numeric data and must keep their original channel values.
         Add(result, "u_diffuse1Tex", diffuse, isColor: true);
-        // Avatar SPIR-V samples these slots even when the outfit has no dye mask
-        // or normal map. Keep the D3D binding valid with neutral data instead of
-        // leaving an unbound resource whose sample is driver-dependent.
-        Add(result, "u_diffuse2Tex", diffuse2, BlackTexture);
-        Add(result, "u_normTex", normal, FlatNormalTexture);
+        Add(result, "u_diffuse2Tex", diffuse2);
+        Add(result, "u_normTex", normal);
         Add(result, "u_attribTex", attrib);
         Add(result, "u_noise", noise);
         Add(result, "u_capeIntegrityNoise", capeIntegrity);
-        Add(result, "u_lightPRTex", null, NeutralLightTexture);
-        Add(result, "u_lightCSTex", null, NeutralLightTexture);
-        // Replaced by the live opaque scene color during Helix's weighted
-        // transparency pass. A defined fallback avoids sampling an unbound SRV.
-        Add(result, "u_opaqueDepth", null, NeutralDepthTexture);
-        Add(result, "u_opaqueColor", null, NeutralOpaqueColorTexture);
+        Add(result, "u_windPattern", windPattern);
         return result;
     }
 
@@ -66,7 +100,6 @@ internal static class GameAvatarTextureLoader
         IDictionary<string, TextureModel> target,
         string name,
         string? path,
-        TextureModel? fallback = null,
         bool isColor = false)
     {
         if (path is not null)
@@ -75,7 +108,6 @@ internal static class GameAvatarTextureLoader
             target[name] = Cache.GetOrAdd(key, static cacheKey => LoadTexture(cacheKey.Path, cacheKey.IsColor));
             return;
         }
-        if (fallback is not null) target[name] = fallback;
     }
 
     private static TextureModel LoadTexture(string path, bool isColor)
@@ -85,9 +117,7 @@ internal static class GameAvatarTextureLoader
         {
             // Preserve the game's BC block data and authored mip chain, while
             // selecting sRGB/linear sampling from the Avatar material slot.
-            // Avatar shaders explicitly sample Noise2Ch
-            // at high LODs, so rebuilding mips from only the top bitmap changes
-            // glitter and cape-integrity masks.
+            // Preserve the authored filtering inputs for noise and integrity masks.
             return new TextureModel(new MemoryStream(dds, writable: false));
         }
 

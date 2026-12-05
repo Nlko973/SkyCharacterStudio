@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text;
 using K4os.Compression.LZ4;
@@ -127,9 +128,14 @@ public static class TgcMeshReader
             p += (int)sharedVertices * 16;
         }
 
-        if (loadMeshNorms)
+        var normals = loadMeshNorms ? new Vector3[(int)sharedVertices] : [];
+        foreach (ref var normal in normals.AsSpan())
         {
-            p += (int)sharedVertices * 4;
+            normal = new Vector3(
+                Math.Max((sbyte)dest[p], (sbyte)-127),
+                Math.Max((sbyte)dest[p + 1], (sbyte)-127),
+                Math.Max((sbyte)dest[p + 2], (sbyte)-127)) / 127f;
+            p += 4;
         }
 
         var uv0 = new List<(float U, float V)>((int)sharedVertices);
@@ -300,6 +306,7 @@ public static class TgcMeshReader
             Name = Path.GetFileNameWithoutExtension(filepath),
             SourcePath = filepath,
             Vertices = vertices,
+            AuthoredNormals = normals,
             PackedVertexAttrs = packedVertexAttrs,
             Uv0 = uv0,
             Uv1 = uv1,

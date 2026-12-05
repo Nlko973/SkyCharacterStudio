@@ -18,12 +18,24 @@ internal sealed class GameAvatarMaterial(GameAvatarMaterialCore core) : HelixToo
 /// <summary>Material core that selects the registered game Avatar shader pass.</summary>
 internal sealed class GameAvatarMaterialCore : MaterialCore
 {
+    internal const float OrdinaryAvatarWindIntensity = 0.13f;
+    // The game uses this vector when a material has no enabled subsurface override.
+    internal static readonly Vector4 DefaultSubsurfaceColor = new(1f, 0.6f, 0.075f, 0.3f);
+
+    // Environment wind drift when no ambient or local wind sources are present.
+    internal static Vector4 GetWindScrollWithoutSources(double elapsedSeconds)
+    {
+        var x = -0.02880132757127285f * elapsedSeconds;
+        var z = -0.05012752488255501f * elapsedSeconds;
+        return new Vector4((float)(x - Math.Floor(x)), 0, (float)(z - Math.Floor(z)), 0);
+    }
+
     private readonly GameAvatarShaderProgram _program;
     private readonly Dictionary<string, Vector4> _values;
-    private readonly IReadOnlyDictionary<string, Matrix4x4> _matrices;
+    private readonly Dictionary<string, Matrix4x4> _matrices;
     private readonly IReadOnlyDictionary<string, TextureModel> _textures;
-    public event Action? MatricesChanged;
-    public event Action? ValuesChanged;
+    private readonly object _uniformSync = new();
+    internal bool UseWingEffectSamplers { get; init; }
 
     public GameAvatarMaterialCore(
         GameAvatarShaderProgram program,
@@ -35,37 +47,55 @@ internal sealed class GameAvatarMaterialCore : MaterialCore
         _values = values is null
             ? new Dictionary<string, Vector4>(StringComparer.OrdinalIgnoreCase)
             : values.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase);
-        _matrices = matrices ?? new Dictionary<string, Matrix4x4>();
+        _matrices = matrices is null
+            ? new Dictionary<string, Matrix4x4>(StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, Matrix4x4>(matrices, StringComparer.OrdinalIgnoreCase);
         _textures = textures ?? new Dictionary<string, TextureModel>();
     }
 
     public override MaterialVariable CreateMaterialVariables(IEffectsManager manager, IRenderTechnique technique) =>
-        new GameAvatarMaterialVariable(manager, technique, this, CreateUniformBuffers(), _program, _textures);
+        new GameAvatarMaterialVariable(manager, technique, this, _program, _textures);
 
-    internal IReadOnlyList<GameAvatarUniformBuffer> CreateUniformBuffers() =>
-        GameAvatarUniformBuffers.Create(_program, _values, _matrices);
-
-    public void UpdateMatrices(IReadOnlyDictionary<string, Matrix4x4> matrices)
+    internal IReadOnlyList<GameAvatarUniformBuffer> CreateUniformBuffers()
     {
-        if (_matrices is not Dictionary<string, Matrix4x4> target) return;
-        target.Clear();
-        foreach (var pair in matrices) target[pair.Key] = pair.Value;
-        MatricesChanged?.Invoke();
+        lock (_uniformSync)
+            return GameAvatarUniformBuffers.Create(_program, _values, _matrices);
     }
 
-    public void UpdateAnimatedValues(float timeSeconds, float deltaSeconds)
+    internal void UploadDrawUniforms(GameAvatarConstantBufferSet buffers, DeviceContextProxy context,
+        Matrix4x4 view, Matrix4x4 projection, GlobalTransformStruct draw)
     {
-        _values["u_time"] = new Vector4(timeSeconds);
-        _values["u_levelTime"] = new Vector4(timeSeconds);
-        _values["u_dt"] = new Vector4(deltaSeconds);
-        _values["u_averagedt"] = new Vector4(deltaSeconds);
-        ValuesChanged?.Invoke();
+        var viewProjection = view * projection;
+        Matrix4x4.Invert(viewProjection, out var inverseViewProjection);
+        lock (_uniformSync)
+        {
+            _matrices["u_model"] = GameAvatarGeometryAdapter.NativeModelMatrix;
+            _matrices["u_view"] = view;
+            _matrices["u_proj"] = projection;
+            _matrices["u_viewProj"] = viewProjection;
+            _matrices["u_viewProjInv"] = inverseViewProjection;
+            _values["u_eyePos"] = new Vector4(draw.EyePos.X, draw.EyePos.Y, draw.EyePos.Z, 0);
+            _values["u_viewportSize"] = new Vector4(draw.Viewport.X, draw.Viewport.Y, draw.Viewport.Z, draw.Viewport.W);
+            buffers.Upload(context, _values, _matrices);
+        }
+    }
+
+    public void UpdateAnimatedValues(float timeSeconds, float deltaSeconds, Vector4 windScroll)
+    {
+        lock (_uniformSync)
+        {
+            _values["u_time"] = new Vector4(timeSeconds);
+            _values["u_levelTime"] = new Vector4(timeSeconds);
+            _values["u_dt"] = new Vector4(deltaSeconds);
+            _values["u_averagedt"] = new Vector4(deltaSeconds);
+            _values["u_windScroll1"] = windScroll;
+        }
     }
 
     public void UpdateValues(IReadOnlyDictionary<string, Vector4> values)
     {
-        foreach (var pair in values) _values[pair.Key] = pair.Value;
-        ValuesChanged?.Invoke();
+        lock (_uniformSync)
+            foreach (var pair in values) _values[pair.Key] = pair.Value;
     }
 }
 
@@ -87,7 +117,6 @@ internal sealed class GameAvatarMaterialVariable : MaterialVariable
         IEffectsManager manager,
         IRenderTechnique technique,
         GameAvatarMaterialCore material,
-        IReadOnlyList<GameAvatarUniformBuffer> buffers,
         GameAvatarShaderProgram program,
         IReadOnlyDictionary<string, TextureModel> textures)
         // MeshRenderCore calls UpdateMaterialStruct before binding any material
@@ -101,14 +130,14 @@ internal sealed class GameAvatarMaterialVariable : MaterialVariable
         _material = material;
         Interlocked.Increment(ref MaterialVariableCount);
         _program = program;
-        _samplers = CreateSamplers(manager, program);
+        _samplers = CreateSamplers(manager, program, material.UseWingEffectSamplers);
         if (program.Bindings.Any(binding => binding.Name.Equals("u_probeCube", StringComparison.OrdinalIgnoreCase))
             && manager is EffectsManager effectsManager && effectsManager.Device is { } device)
             _neutralProbeCube = NeutralProbeCubeCache.Get(device);
         var passName = GameAvatarEffectsManager.PassName(program.ShaderName);
         _pass = technique.GetPass(passName)
             ?? throw new InvalidOperationException($"Technique is missing pass {passName}.");
-        _constantBuffers = new GameAvatarConstantBufferSet(manager, buffers);
+        _constantBuffers = new GameAvatarConstantBufferSet(manager, program);
         var textureManager = manager.MaterialTextureManager
             ?? throw new InvalidOperationException("Helix material texture manager is not initialized.");
         var boundTextures = new List<(GameShaderBinding Binding, ShaderResourceViewProxy View)>();
@@ -119,15 +148,7 @@ internal sealed class GameAvatarMaterialVariable : MaterialVariable
             if (view is not null) boundTextures.Add((binding, view));
         }
         _textures = boundTextures;
-        _material.MatricesChanged += Material_MatricesChanged;
-        _material.ValuesChanged += Material_ValuesChanged;
     }
-
-    private void Material_MatricesChanged() =>
-        _constantBuffers.Update(_material.CreateUniformBuffers());
-
-    private void Material_ValuesChanged() =>
-        _constantBuffers.Update(_material.CreateUniformBuffers());
 
     public override bool BindMaterialResources(RenderContext context, DeviceContextProxy deviceContext, ShaderPass shaderPass)
     {
@@ -148,17 +169,7 @@ internal sealed class GameAvatarMaterialVariable : MaterialVariable
             sourceProjection.M21, sourceProjection.M22, sourceProjection.M23, sourceProjection.M24,
             sourceProjection.M31, sourceProjection.M32, sourceProjection.M33, sourceProjection.M34,
             sourceProjection.M41, sourceProjection.M42, sourceProjection.M43, sourceProjection.M44);
-        var viewProjection = viewMatrix * projection;
-        Matrix4x4.Invert(viewProjection, out var inverseViewProjection);
-        _material.UpdateMatrices(new Dictionary<string, Matrix4x4>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["u_model"] = Matrix4x4.Identity,
-            ["u_view"] = viewMatrix,
-            ["u_proj"] = projection,
-            ["u_viewProj"] = viewProjection,
-            ["u_viewProjInv"] = inverseViewProjection,
-        });
-        _constantBuffers.Upload(deviceContext);
+        _material.UploadDrawUniforms(_constantBuffers, deviceContext, viewMatrix, projection, context.GlobalTransform);
         foreach (var (binding, view) in _textures)
         {
             if (binding.Stage.Equals("Vertex", StringComparison.OrdinalIgnoreCase))
@@ -217,7 +228,7 @@ internal sealed class GameAvatarMaterialVariable : MaterialVariable
     }
 
     private static IReadOnlyList<(GameShaderBinding Binding, SamplerStateProxy State)> CreateSamplers(
-        IEffectsManager manager, GameAvatarShaderProgram program)
+        IEffectsManager manager, GameAvatarShaderProgram program, bool useWingEffectSamplers)
     {
         var samplerBindings = program.Bindings
             .Where(binding => binding.ResourceType.Contains("sampler", StringComparison.OrdinalIgnoreCase))
@@ -232,12 +243,14 @@ internal sealed class GameAvatarMaterialVariable : MaterialVariable
                 candidate.Stage.Equals(binding.Stage, StringComparison.OrdinalIgnoreCase)
                 && candidate.Slot == binding.Slot
                 && candidate.ResourceType.Contains("texture", StringComparison.OrdinalIgnoreCase))?.Name;
-            var descriptor = textureName switch
+            var authored = useWingEffectSamplers ? GameAvatarTextureLoader.GetWingEffectSampler(textureName) : null;
+            var descriptor = authored ?? (textureName switch
             {
                 "u_probeCube" => DefaultSamplers.IBLSampler,
+                "u_windPattern" => DefaultSamplers.LinearSamplerWrapAni1,
                 "u_lightPRTex" or "u_lightCSTex" or "u_capeIntegrityNoise" => DefaultSamplers.LinearSamplerClampAni1,
                 _ => DefaultSamplers.LinearSamplerWrapAni4,
-            };
+            });
             var state = stateManager.Register(descriptor)
                 ?? throw new InvalidOperationException($"Could not create sampler for {binding.Name} at s{binding.Slot}.");
             return (binding, state);

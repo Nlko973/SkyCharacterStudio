@@ -16,6 +16,15 @@ namespace SkyCharacterStudio;
 public sealed class MainViewModel : INotifyPropertyChanged
 {
     public const string DefaultInstall = @"D:\Games\Steam\steamapps\common\Sky Children of the Light";
+    // AvatarMesh adds these render parts from the native outfit pair table (build 26935361).
+    private static readonly (string Base, string Attachment)[] AvatarOutfitPairs =
+    [
+        ("CharSkyKid_Horn_AP31StarryEarring", "CharSkyKid_Horn_AP31StarryEarringStrokes"),
+        ("CharSkyKid_Mask_AP31Starry", "CharSkyKid_Mask_AP31StarryStrokes"),
+        ("CharSkyKid_Neck_AP31Starry", "CharSkyKid_Neck_AP31StarryStrokes"),
+        ("CharSkyKid_Hair_IvoryHat", "CharSkyKid_Hair_IvoryHatEars"),
+        ("CharSkyKid_Hair_MischiefCat", "CharSkyKid_Hair_MischiefCatEars"),
+    ];
     private readonly List<MeshCatalogEntry> _allMeshes = [];
     private readonly List<WardrobeEntry> _allItems = [];
     private List<WardrobeEntry> _filteredItems = [];
@@ -239,17 +248,24 @@ public sealed class MainViewModel : INotifyPropertyChanged
         ["shoes_add"] = "Mark as outfit with shoes", ["shoes_remove"] = "Remove from Outfits with shoes",
         ["favorite_add"] = "Add selected to favorites", ["favorite_remove"] = "Remove selected from favorites",
         ["inspector"] = "INSPECTOR", ["collection"] = "MY COLLECTION", ["random"] = "Random outfit from My items",
+        ["random_catalog"] = "Random outfit from the catalog",
+        ["random_empty_owned"] = "No owned items are available for a random outfit.",
+        ["random_empty_catalog"] = "No wearable catalog items are available.",
+        ["default_body_unavailable"] = "The game’s Classic Short Pants mesh is required to equip shoes with this outfit.",
         ["saved_outfits"] = "SAVED LOOKS", ["save_outfit"] = "Save current look", ["wear_saved"] = "Wear selected look", ["load_saved"] = "Load look", ["delete_saved"] = "Delete look",
         ["current_outfit"] = "YOUR LOOK", ["definition"] = "GAME ITEM DEFINITION",
         ["dyes"] = "GAME DYE COLORS · OPTIONS", ["dye_help"] = "Each item dyes specific areas. Choices are saved; the preview keeps its original colors until those masks are decoded.",
         ["dye_primary"] = "Primary color", ["dye_pattern"] = "Pattern", ["dye_variants"] = "Dye combinations",
+        ["dye_reset"] = "Reset dyes",
         ["dye_primary_blend"] = "Primary blend", ["dye_pattern_blend"] = "Pattern blend",
         ["scene_hint"] = "HSV-colored 3D preview with outfit transforms and skeletal animation; exact game dye masks and lighting are still being matched.",
+        ["wing_energy"] = "Wing charge",
         ["poses_animations"] = "POSES & ANIMATIONS", ["animation_label"] = "Emotions and animations", ["animation_help"] = "Choose an animation or emote pack; scrub a frame to hold its pose.", ["play"] = "▶  Play", ["pause"] = "Ⅱ  Pause", ["frame"] = "Frame",
         ["orbit"] = "Drag to orbit · Wheel to zoom", ["readonly"] = "GAME FILES · READ ONLY",
         ["all"] = "All", ["favorites"] = "Favorites", ["pants"] = "Pants", ["masks"] = "Masks", ["hair"] = "Hair", ["capes"] = "Capes", ["items"] = "Items",
         ["outfits"] = "Outfits", ["shoes"] = "Shoes", ["outfits_shoes"] = "Outfits with shoes", ["face"] = "Face accessories", ["necklaces"] = "Necklaces",
         ["hair_accessories"] = "Hair accessories", ["head_accessories"] = "Head accessories", ["held"] = "Held props", ["furniture"] = "Furniture", ["placeable"] = "Placeable props",
+        ["animation_category"] = "Clip category", ["animation_all"] = "All clips", ["animation_player"] = "Collectible actions", ["animation_other"] = "Other animations and poses",
         ["animation_search"] = "Search animation, emote, or pose", ["static_poses"] = "STATIC POSES", ["pose_stand"] = "Stand", ["pose_sit"] = "Sit", ["pose_squat"] = "Sit 2", ["pose_lie"] = "Lie down",
         ["chibi_mode"] = "Chibi mask", ["chibi_help"] = "Equip Sky's Chibi mask. Character proportions follow the game when its rig morph is supported."
     };
@@ -257,9 +273,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         ["dye_help"] = "Выбор красок сохранится. Превью не меняет исходные цвета, пока не восстановлены маски окрашиваемых областей.",
         ["dye_primary"] = "\u041e\u0441\u043d\u043e\u0432\u043d\u043e\u0439 \u0446\u0432\u0435\u0442", ["dye_pattern"] = "\u0423\u0437\u043e\u0440", ["dye_variants"] = "\u0421\u043e\u0447\u0435\u0442\u0430\u043d\u0438\u044f \u0446\u0432\u0435\u0442\u043e\u0432",
+        ["dye_reset"] = "Сбросить красители",
         ["dye_primary_blend"] = "\u0421\u043c\u0435\u0448\u0435\u043d\u0438\u0435 \u043e\u0441\u043d\u043e\u0432\u043d\u043e\u0433\u043e", ["dye_pattern_blend"] = "\u0421\u043c\u0435\u0448\u0435\u043d\u0438\u0435 \u0443\u0437\u043e\u0440\u0430",
         ["scene_hint"] = "Цветной 3D-предпросмотр со смещениями предметов и скелетной анимацией; игровые маски покраски и освещение ещё уточняются.",
+        ["wing_energy"] = "Заряд крыла",
         ["poses_animations"] = "ПОЗЫ И АНИМАЦИИ", ["animation_label"] = "Анимация персонажа", ["animation_help"] = "Выберите кадр, чтобы зафиксировать позу.", ["play"] = "▶  Старт", ["pause"] = "Ⅱ  Пауза", ["frame"] = "Кадр",
+        ["animation_category"] = "Категория клипов", ["animation_all"] = "Все клипы", ["animation_player"] = "Коллекционные действия", ["animation_other"] = "Другие анимации и позы",
         ["animation_search"] = "\u041f\u043e\u0438\u0441\u043a \u044d\u043c\u043e\u0446\u0438\u0438, \u0430\u043d\u0438\u043c\u0430\u0446\u0438\u0438 \u0438\u043b\u0438 \u043f\u043e\u0437\u044b", ["static_poses"] = "\u0421\u0422\u0410\u0422\u0418\u0427\u041d\u042b\u0415 \u041f\u041e\u0417\u044b", ["pose_stand"] = "\u0421\u0442\u043e\u044f\u0442\u044c", ["pose_sit"] = "\u0421\u0438\u0434\u0435\u0442\u044c", ["pose_squat"] = "\u0421\u0438\u0434\u0435\u0442\u044c 2", ["pose_lie"] = "\u041b\u0435\u0436\u0430\u0442\u044c",
         ["chibi_mode"] = "\u0427\u0438\u0431\u0438-\u043c\u0430\u0441\u043a\u0430", ["chibi_help"] = "\u041d\u0430\u0434\u0435\u0442\u044c \u0447\u0438\u0431\u0438-\u043c\u0430\u0441\u043a\u0443 Sky; \u043f\u0440\u043e\u043f\u043e\u0440\u0446\u0438\u0438 \u0442\u0435\u043b\u0430 \u0432 \u044d\u0442\u043e\u043c \u043f\u0440\u0435\u0432\u044c\u044e \u043f\u043e\u043a\u0430 \u043f\u0440\u0438\u0431\u043b\u0438\u0436\u0451\u043d\u044b.",
         ["language"] = "ЯЗЫК", ["theme"] = "ТЕМА", ["wardrobe"] = "КАТАЛОГ ГАРДЕРОБА", ["scan"] = "Сканировать файлы игры", ["search"] = "Поиск предмета, модели или сезона",
@@ -267,6 +286,10 @@ public sealed class MainViewModel : INotifyPropertyChanged
         ["shoes_add"] = "Отметить как костюм с обувью", ["shoes_remove"] = "Убрать из костюмов с обувью",
         ["favorite_add"] = "Добавить в избранное", ["favorite_remove"] = "Убрать из избранного",
         ["inspector"] = "СВЕДЕНИЯ", ["collection"] = "МОЯ КОЛЛЕКЦИЯ", ["random"] = "Случайный образ из моих предметов",
+        ["random_catalog"] = "Случайный образ из каталога",
+        ["random_empty_owned"] = "Среди моих предметов нет доступной экипировки для случайного образа.",
+        ["random_empty_catalog"] = "В каталоге нет доступной экипировки.",
+        ["default_body_unavailable"] = "Чтобы надеть обувь с этим костюмом, нужен игровой меш базовых коротких штанов.",
         ["saved_outfits"] = "СОХРАНЁННЫЕ ОБРАЗЫ", ["save_outfit"] = "Сохранить текущий образ", ["wear_saved"] = "Надеть выбранный образ", ["load_saved"] = "Загрузить образ", ["delete_saved"] = "Удалить образ",
         ["current_outfit"] = "ВАШ ОБРАЗ", ["definition"] = "ДАННЫЕ ИГРОВОГО ПРЕДМЕТА",
         ["dyes"] = "ЦВЕТА ИГРЫ · ВАРИАНТЫ",
@@ -515,11 +538,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         await LoadItemAsync(entry);
         if (!ReferenceEquals(SelectedItem, entry) || !entry.CanEquip || entry.MeshPath is null) return;
-        var slotItem = GetPrimarySlotItem(entry);
-        if (slotItem.Mesh.Equals("Outfit_None", StringComparison.OrdinalIgnoreCase))
-            _equippedByType.Remove(entry.Definition.Type);
-        else
-            _equippedByType[entry.Definition.Type] = slotItem;
+        if (!ApplyEquipmentSelection(entry)) return;
         RefreshEquippedItems();
         await BuildOutfitAsync();
     }
@@ -540,13 +559,38 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public async Task EquipSelectedAsync()
     {
         if (SelectedItem is not { CanEquip: true } item) return;
-        var type = item.Definition.Type;
-        if (item.Mesh.Equals("Outfit_None", StringComparison.OrdinalIgnoreCase))
-            _equippedByType.Remove(type);
-        else
-            _equippedByType[type] = item;
+        if (!ApplyEquipmentSelection(item)) return;
         RefreshEquippedItems();
         await BuildOutfitAsync();
+    }
+
+    private bool ApplyEquipmentSelection(WardrobeEntry entry)
+    {
+        var item = GetPrimarySlotItem(entry);
+        var type = item.Definition.Type;
+        if (item.Mesh.Equals("Outfit_None", StringComparison.OrdinalIgnoreCase))
+        {
+            _equippedByType.Remove(type);
+            return true;
+        }
+
+        if (type.Equals("body", StringComparison.OrdinalIgnoreCase) && item.Definition.IsOnesie)
+            _equippedByType.Remove("feet");
+        if (type.Equals("feet", StringComparison.OrdinalIgnoreCase) && !item.Definition.IsDefault
+            && _equippedByType.GetValueOrDefault("body")?.Definition.IsOnesie == true)
+        {
+            var classicPants = _allItems.FirstOrDefault(candidate =>
+                candidate.Name.Equals("CharSkyKid_Body_ClassicShortPants", StringComparison.OrdinalIgnoreCase)
+                && candidate.MeshPath is not null);
+            if (classicPants is null)
+            {
+                StatusText = UiText["default_body_unavailable"];
+                return false;
+            }
+            _equippedByType["body"] = classicPants;
+        }
+        _equippedByType[type] = item;
+        return true;
     }
 
     public async Task UnequipAsync(WardrobeEntry item)
@@ -648,32 +692,41 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }
     }
 
-    public async Task GenerateRandomOwnedOutfitAsync()
+    public async Task GenerateRandomOutfitAsync(bool ownedOnly)
     {
-        var random = new Random();
         var candidates = _allItems
-            .Where(item => item.CanEquip && _ownedItemNames.Contains(item.Name) && item.MeshPath is not null
-                && !item.Mesh.Equals("Outfit_None", StringComparison.OrdinalIgnoreCase))
+            .Where(item => item.CanEquip && item.MeshPath is not null
+                && (ownedOnly ? _ownedItemNames.Contains(item.Name) : item.Definition.InCloset)
+                && !item.Mesh.Equals("Outfit_None", StringComparison.OrdinalIgnoreCase)
+                && ReferenceEquals(item, GetPrimarySlotItem(item)))
             .GroupBy(item => item.Definition.Type, StringComparer.OrdinalIgnoreCase)
-            .Select(group => group.ElementAt(random.Next(group.Count())))
+            .Select(group => group.ElementAt(Random.Shared.Next(group.Count())))
             .ToList();
 
         if (candidates.Count == 0)
         {
-            StatusText = "Mark items as owned before generating a random outfit";
+            StatusText = UiText[ownedOnly ? "random_empty_owned" : "random_empty_catalog"];
             return;
         }
 
+        var chibiMask = _chibiMaskActive ? _equippedByType.GetValueOrDefault("mask") : null;
         _equippedByType.Clear();
-        foreach (var item in candidates) _equippedByType[item.Definition.Type] = item;
+        // Equip an integrated outfit last so its native selection clears footwear.
+        foreach (var item in candidates.OrderBy(item => item.Definition.IsOnesie))
+            ApplyEquipmentSelection(item);
+        if (chibiMask is not null)
+        {
+            _maskBeforeChibi = _equippedByType.GetValueOrDefault("mask");
+            _equippedByType["mask"] = chibiMask;
+        }
         RefreshEquippedItems();
         await BuildOutfitAsync();
-        StatusText = $"Random outfit built from {candidates.Count} owned item categories";
     }
 
     public async Task SaveCurrentOutfitAsync()
     {
-        var items = _equippedByType.Values.SelectMany(GetSlotParts)
+        var slotItems = _equippedByType.Values.ToArray();
+        var items = slotItems.SelectMany(GetSlotParts)
             .Where(item => item.MeshPath is not null).DistinctBy(item => item.Name).ToArray();
         if (items.Length == 0)
         {
@@ -681,6 +734,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
             return;
         }
 
+        var dyeChoices = slotItems.ToDictionary(item => item.Name, item => new SavedDyeChoices(
+            item.SelectedPrimaryMainDye?.Name, item.SelectedPrimaryBlendDye?.Name,
+            item.SelectedSecondaryMainDye?.Name, item.SelectedSecondaryBlendDye?.Name), StringComparer.OrdinalIgnoreCase);
         StatusText = "Creating saved look preview…";
         var preview = await Task.Run(() => MeshThumbnailProvider.GetOutfitThumbnail(items));
         if (preview is null)
@@ -698,9 +754,6 @@ public sealed class MainViewModel : INotifyPropertyChanged
             encoder.Frames.Add(BitmapFrame.Create(preview));
             using (var file = File.Create(previewPath)) encoder.Save(file);
             var itemNames = items.Select(item => item.Name).ToArray();
-            var dyeChoices = items.ToDictionary(item => item.Name, item => new SavedDyeChoices(
-                item.SelectedPrimaryMainDye?.Name, item.SelectedPrimaryBlendDye?.Name,
-                item.SelectedSecondaryMainDye?.Name, item.SelectedSecondaryBlendDye?.Name), StringComparer.OrdinalIgnoreCase);
             var saved = new SavedOutfitEntry(name, itemNames, previewPath, preview, dyeChoices);
             SavedOutfits.Add(saved);
             SelectedSavedOutfit = saved;
@@ -718,19 +771,18 @@ public sealed class MainViewModel : INotifyPropertyChanged
         var saved = requested ?? SelectedSavedOutfit;
         if (saved is null) return;
         _equippedByType.Clear();
-        foreach (var name in saved.ItemNames)
+        var savedItems = saved.ItemNames.Select(name => _allItems.FirstOrDefault(
+            candidate => candidate.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+            .OfType<WardrobeEntry>().Where(item => item.CanEquip && item.MeshPath is not null);
+        foreach (var item in savedItems.OrderBy(item => item.Definition.IsOnesie))
         {
-            var item = _allItems.FirstOrDefault(candidate => candidate.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-            if (item is null || !item.CanEquip || item.MeshPath is null) continue;
-            if (saved.DyeChoices?.TryGetValue(item.Name, out var dyes) == true)
-            {
-                item.SelectedPrimaryMainDye = item.PrimaryDyeChoices.FirstOrDefault(choice => choice.Name.Equals(dyes.PrimaryMain, StringComparison.OrdinalIgnoreCase));
-                item.SelectedPrimaryBlendDye = item.PrimaryDyeChoices.FirstOrDefault(choice => choice.Name.Equals(dyes.PrimaryBlend, StringComparison.OrdinalIgnoreCase));
-                item.SelectedSecondaryMainDye = item.SecondaryDyeChoices.FirstOrDefault(choice => choice.Name.Equals(dyes.SecondaryMain, StringComparison.OrdinalIgnoreCase));
-                item.SelectedSecondaryBlendDye = item.SecondaryDyeChoices.FirstOrDefault(choice => choice.Name.Equals(dyes.SecondaryBlend, StringComparison.OrdinalIgnoreCase));
-            }
-            var primary = GetPrimarySlotItem(item);
-            _equippedByType[primary.Definition.Type] = primary;
+            ApplyEquipmentSelection(item);
+        }
+        foreach (var item in _equippedByType.Values)
+        {
+            var dyes = GetSlotParts(item).Select(part => saved.DyeChoices?.GetValueOrDefault(part.Name))
+                .FirstOrDefault(choices => choices is not null);
+            item.RestoreDyeChoices(dyes);
         }
         RefreshEquippedItems();
         await BuildOutfitAsync();
@@ -932,13 +984,15 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private async Task BuildOutfitAsync()
     {
         var revision = Interlocked.Increment(ref _sceneRevision);
-        var equipped = _equippedByType.Values.SelectMany(GetSlotParts).Where(item => item.MeshPath is not null).ToList();
+        var equipped = _equippedByType.Values
+            .SelectMany(source => GetSlotParts(source).Select(item => (Item: item, DyeSource: source)))
+            .Where(part => part.Item.MeshPath is not null).ToList();
         SceneMode = "OUTFIT PREVIEW · STATIC";
         StatusText = $"Building outfit from {equipped.Count} equipped items…";
         try
         {
-            var parts = await Task.Run(() => equipped.Select(item =>
-                new OutfitPreviewPart(item, TgcMeshReader.ReadMesh(item.MeshPath!))).ToList());
+            var parts = await Task.Run(() => equipped.Select(part =>
+                new OutfitPreviewPart(part.Item, TgcMeshReader.ReadMesh(part.Item.MeshPath!)) { DyeSource = part.DyeSource }).ToList());
             if (revision != _sceneRevision) return;
             SceneParts = parts;
             StatusText = $"Outfit preview · {parts.Count} static game meshes";
@@ -953,20 +1007,22 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     private WardrobeEntry GetPrimarySlotItem(WardrobeEntry item)
     {
-        if (!item.Mesh.EndsWith("Strokes", StringComparison.OrdinalIgnoreCase)) return item;
-        var baseMesh = item.Mesh[..^"Strokes".Length];
-        return _allItems.FirstOrDefault(candidate => candidate.Definition.Type.Equals(item.Definition.Type, StringComparison.OrdinalIgnoreCase)
-            && candidate.Mesh.Equals(baseMesh, StringComparison.OrdinalIgnoreCase)) ?? item;
+        var pair = Array.Find(AvatarOutfitPairs, pair => item.Name.Equals(pair.Attachment, StringComparison.OrdinalIgnoreCase));
+        return pair.Base is null ? item : FindAvatarPairItem(item, pair.Base) ?? item;
     }
 
     private IEnumerable<WardrobeEntry> GetSlotParts(WardrobeEntry item)
     {
         yield return item;
-        var companionMesh = item.Mesh + "Strokes";
-        var companion = _allItems.FirstOrDefault(candidate => candidate.Definition.Type.Equals(item.Definition.Type, StringComparison.OrdinalIgnoreCase)
-            && candidate.Mesh.Equals(companionMesh, StringComparison.OrdinalIgnoreCase) && candidate.MeshPath is not null);
-        if (companion is not null) yield return companion;
+        var pair = Array.Find(AvatarOutfitPairs, pair => item.Name.Equals(pair.Base, StringComparison.OrdinalIgnoreCase));
+        if (pair.Attachment is not null && FindAvatarPairItem(item, pair.Attachment) is { } attachment)
+            yield return attachment;
     }
+
+    private WardrobeEntry? FindAvatarPairItem(WardrobeEntry item, string name) =>
+        _allItems.FirstOrDefault(candidate => candidate.MeshPath is not null
+            && candidate.Name.Equals(name, StringComparison.OrdinalIgnoreCase)
+            && candidate.Definition.Type.Equals(item.Definition.Type, StringComparison.OrdinalIgnoreCase));
 
     private void ApplyFilter()
     {
