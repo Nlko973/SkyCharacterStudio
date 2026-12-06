@@ -67,6 +67,7 @@ internal sealed class GameAvatarMaterialCore : MaterialCore
     {
         var viewProjection = view * projection;
         Matrix4x4.Invert(viewProjection, out var inverseViewProjection);
+        Matrix4x4.Invert(view, out var camera);
         lock (_uniformSync)
         {
             _matrices["u_model"] = GameAvatarGeometryAdapter.NativeModelMatrix;
@@ -74,6 +75,7 @@ internal sealed class GameAvatarMaterialCore : MaterialCore
             _matrices["u_proj"] = projection;
             _matrices["u_viewProj"] = viewProjection;
             _matrices["u_viewProjInv"] = inverseViewProjection;
+            _matrices["u_camMat"] = camera;
             _values["u_eyePos"] = new Vector4(draw.EyePos.X, draw.EyePos.Y, draw.EyePos.Z, 0);
             _values["u_viewportSize"] = new Vector4(draw.Viewport.X, draw.Viewport.Y, draw.Viewport.Z, draw.Viewport.W);
             buffers.Upload(context, _values, _matrices);

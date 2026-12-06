@@ -1846,6 +1846,7 @@ public partial class MainWindow : Window
             (float)SceneAspectRatio, (float)GameShaderCamera.NearPlaneDistance, (float)GameShaderCamera.FarPlaneDistance);
         var viewProjection = view * projection;
         Matrix4x4.Invert(viewProjection, out var inverseViewProjection);
+        Matrix4x4.Invert(view, out var camera);
         return new Dictionary<string, Matrix4x4>(StringComparer.OrdinalIgnoreCase)
         {
             // SPIRV-Cross emits row_major matrices and the game vertex shader
@@ -1857,6 +1858,7 @@ public partial class MainWindow : Window
             ["u_proj"] = projection,
             ["u_viewProj"] = viewProjection,
             ["u_viewProjInv"] = inverseViewProjection,
+            ["u_camMat"] = camera,
         };
     }
 
