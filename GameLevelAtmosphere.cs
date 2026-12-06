@@ -4,7 +4,7 @@ using System.Text;
 
 namespace SkyCharacterStudio;
 
-/// <summary>Reads static SetEnvDefault atmosphere and lighting inputs from a level's TGCL object file.</summary>
+/// <summary>Reads authored atmosphere and lighting inputs from a level's TGCL object file.</summary>
 internal static class GameLevelAtmosphere
 {
     private static readonly string[] TintNames = ["tintTop", "tintMidTop", "tintMidMid", "tintMidBot", "tintBot"];
@@ -13,8 +13,17 @@ internal static class GameLevelAtmosphere
         "sunAngleXZ", "sunAngleY", "sunInt", "atmosphereDensity", "fogDensity", "fogHeight", "drawDistance", "exposure",
     };
 
-    public static GameLevelAmbience ReadDefault(string path)
+    public static GameLevelAmbience ReadDefault(string path) => Read(path, null);
+
+    public static GameLevelAmbience ReadVolume(string path, string objectName)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(objectName);
+        return Read(path, objectName);
+    }
+
+    private static GameLevelAmbience Read(string path, string? volumeName)
+    {
+        var volumeNameBytes = volumeName is null ? null : Encoding.UTF8.GetBytes(volumeName);
         var data = File.ReadAllBytes(path);
         using var stream = new MemoryStream(data, writable: false);
         using var reader = new BinaryReader(stream);
@@ -66,10 +75,13 @@ internal static class GameLevelAtmosphere
         for (var i = 0; i < objectCount; i++)
         {
             var type = GetType(reader.ReadUInt32());
+            var nameStart = (int)stream.Position;
             SkipName();
-            var isDefault = type.Name == "SetEnvDefault";
-            var vectors = isDefault ? new Dictionary<string, Vector3>(StringComparer.Ordinal) : null;
-            var scalars = isDefault ? new Dictionary<string, float>(StringComparer.Ordinal) : null;
+            var isRequestedAmbience = volumeNameBytes is null
+                ? type.Name == "SetEnvDefault"
+                : type.Name == "EnvNode" && data.AsSpan(nameStart, (int)stream.Position - nameStart - 1).SequenceEqual(volumeNameBytes);
+            var vectors = isRequestedAmbience ? new Dictionary<string, Vector3>(StringComparer.Ordinal) : null;
+            var scalars = isRequestedAmbience ? new Dictionary<string, float>(StringComparer.Ordinal) : null;
             var enabled = true;
             foreach (var field in fields.AsSpan(type.First, type.Count))
             {
@@ -87,10 +99,12 @@ internal static class GameLevelAtmosphere
             }
             if (vectors is null || scalars is null || !enabled) continue;
             if (TintNames.Any(name => !vectors.ContainsKey(name)))
-                throw new InvalidDataException("SetEnvDefault is missing an atmospheric tint.");
+                throw new InvalidDataException($"{type.Name} is missing an atmospheric tint.");
             return new GameLevelAmbience(TintNames.Select(name => vectors[name]).ToArray(), vectors, scalars);
         }
-        throw new InvalidDataException("The level has no enabled SetEnvDefault object.");
+        throw new InvalidDataException(volumeName is null
+            ? "The level has no enabled SetEnvDefault object."
+            : $"The level has no enabled EnvNode named {volumeName}.");
 
         ObjectType GetType(uint index) => index < types.Length ? types[index]
             : throw new InvalidDataException("Invalid TGCL object type index.");
@@ -178,7 +192,7 @@ internal sealed class GameLevelAmbience(
             MathF.Cos(azimuth) * horizontal);
         if (!vectors.TryGetValue("sunColor", out var color)
             || !float.IsFinite(color.X) || !float.IsFinite(color.Y) || !float.IsFinite(color.Z))
-            throw new InvalidDataException("SetEnvDefault has no valid sunColor.");
+            throw new InvalidDataException("The ambience has no valid sunColor.");
         var sunColor = new Vector4(color * Scalar("sunInt"), 0);
         var fogHeight = Scalar("fogHeight");
         return new Dictionary<string, Vector4>(StringComparer.Ordinal)
@@ -195,5 +209,5 @@ internal sealed class GameLevelAmbience(
 
     private float Scalar(string name) =>
         scalars.TryGetValue(name, out var value) && float.IsFinite(value) ? value
-            : throw new InvalidDataException($"SetEnvDefault has no valid {name}.");
+            : throw new InvalidDataException($"The ambience has no valid {name}.");
 }
