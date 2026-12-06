@@ -13,7 +13,10 @@ internal static class GameAvatarAtmosphereTexture
     internal const int Size = 64;
 
     public static ShaderResourceView CreateFromLevelDefault(Device device, string path) =>
-        Create(device, GameLevelAtmosphere.ReadDefault(path).Tints);
+        CreateFromAmbience(device, GameLevelAtmosphere.ReadDefault(path));
+
+    public static ShaderResourceView CreateFromAmbience(Device device, GameLevelAmbience ambience) =>
+        Create(device, ambience.Tints);
 
     public static ShaderResourceView Create(Device device, ReadOnlySpan<Vector3> tints)
     {
