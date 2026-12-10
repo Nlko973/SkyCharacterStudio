@@ -146,7 +146,9 @@ internal sealed class GameAvatarMaterialVariable : MaterialVariable
         foreach (var binding in program.Bindings.Where(binding => binding.ResourceType.Contains("texture", StringComparison.OrdinalIgnoreCase)))
         {
             if (!textures.TryGetValue(binding.Name, out var texture)) continue;
-            var view = textureManager.Register(texture);
+            var view = binding.Name is "u_lightPRTex" or "u_lightCSTex"
+                ? textureManager.Register(texture, enableAutoGenMipMap: false)
+                : textureManager.Register(texture);
             if (view is not null) boundTextures.Add((binding, view));
         }
         _textures = boundTextures;

@@ -4,6 +4,7 @@ using System.Windows.Media.Imaging;
 using HelixToolkit.Maths;
 using HelixToolkit.SharpDX;
 using SharpDX.Direct3D11;
+using SharpDX.DXGI;
 using SkyModel.Core.Resources;
 
 namespace SkyCharacterStudio;
@@ -14,7 +15,13 @@ internal static class GameAvatarTextureLoader
     private static readonly ConcurrentDictionary<(string Path, bool IsColor), TextureModel> Cache = new();
     private static readonly TextureModel BlackTexture = new([new Color4(0, 0, 0, 0)], 1, 1);
     private static readonly TextureModel FlatNormalTexture = new([new Color4(0.5f, 0.5f, 1, 1)], 1, 1);
-    private static readonly TextureModel NeutralLightTexture = new([new Color4(0.5f, 0.5f, 0.5f, 1)], 1, 1);
+    // Both native clustered-light tables start as zeroed RGBA16F resources.
+    // Use the full table shape even before the preview has local lights.
+    private const int LightTableWidth = 128;
+    private const int LightTableHeight = 512;
+    private static readonly TextureModel EmptyLightTable = new(
+        new byte[LightTableWidth * LightTableHeight * 4 * sizeof(ushort)],
+        Format.R16G16B16A16_Float, LightTableWidth, LightTableHeight);
     private static readonly TextureModel NeutralDepthTexture = new([new Color4(1, 1, 1, 1)], 1, 1);
     private static readonly TextureModel NeutralOpaqueColorTexture = new([new Color4(0, 0, 0, 1)], 1, 1);
 
@@ -41,8 +48,8 @@ internal static class GameAvatarTextureLoader
         // The standalone viewport supplies its existing preview substitutes.
         result.TryAdd("u_diffuse2Tex", BlackTexture);
         result.TryAdd("u_normTex", FlatNormalTexture);
-        result.TryAdd("u_lightPRTex", NeutralLightTexture);
-        result.TryAdd("u_lightCSTex", NeutralLightTexture);
+        result.TryAdd("u_lightPRTex", EmptyLightTable);
+        result.TryAdd("u_lightCSTex", EmptyLightTable);
         result.TryAdd("u_opaqueDepth", NeutralDepthTexture);
         result.TryAdd("u_opaqueColor", NeutralOpaqueColorTexture);
         return result;
