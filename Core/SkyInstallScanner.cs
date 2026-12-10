@@ -1,3 +1,4 @@
+using Microsoft.Win32;
 using SkyModel.Core.Models;
 
 namespace SkyModel.Core.Indexing;
@@ -114,6 +115,7 @@ public static class SkyInstallScanner
     {
         foreach (var candidate in new[]
         {
+            ReadRegisteredSteamRoot(),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Steam"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Steam"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Steam"),
@@ -124,6 +126,17 @@ public static class SkyInstallScanner
                 yield return candidate;
             }
         }
+    }
+
+    private static string? ReadRegisteredSteamRoot()
+    {
+        try
+        {
+            using var steam = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam");
+            return steam?.GetValue("SteamPath") as string;
+        }
+        catch (UnauthorizedAccessException) { return null; }
+        catch (System.Security.SecurityException) { return null; }
     }
 
     private static IEnumerable<string> EnumerateSteamInstallCandidates(string steamRoot)

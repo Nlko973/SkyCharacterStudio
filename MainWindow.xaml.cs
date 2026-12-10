@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Media.Media3D;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
+using SkyModel.Core.Indexing;
 using SkyModel.Core.Models;
 using SkyModel.Core.Parsing;
 using SkyModel.Core.Resources;
@@ -121,7 +122,15 @@ public partial class MainWindow : Window
         _animationTimer.Start();
         Closed += (_, _) => _animationTimer.Stop();
         Closed += (_, _) => _gameEffectsManager?.Dispose();
-        Loaded += async (_, _) => await ScanAsync(_viewModel.InstallPath, quiet: true);
+        Loaded += async (_, _) =>
+        {
+            var path = _viewModel.InstallPath;
+            if (!SkyInstallScanner.IsValidInstallLocation(path)
+                && await Task.Run(SkyInstallScanner.FindDefaultInstallLocation) is { } discovered
+                && _viewModel.InstallPath == path)
+                _viewModel.InstallPath = discovered;
+            await ScanAsync(_viewModel.InstallPath, quiet: true);
+        };
     }
 
     private async void Scan_Click(object sender, RoutedEventArgs e)
