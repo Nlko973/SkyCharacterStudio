@@ -1791,13 +1791,7 @@ public partial class MainWindow : Window
         // cannot reproduce scene-wide.
         var keyColor = new Vector3(1.0f, 0.95f, 0.88f) * (key * 0.7f);
         var skyColor = new Vector3(0.32f, 0.36f, 0.46f) * (ambient + fill) * 0.35f;
-        // Sky's Avatar fragment shader evaluates ambient irradiance from the
-        // six reflected probe SH vectors. Leaving them zero makes ordinary
-        // outfits render nearly black even when sun/average colors are set.
-        // A uniform environment has only the L0 coefficient; encode it in the
-        // same real-SH basis used by the shader (Y00 = 0.2820948).
-        var probeL0 = skyColor * (1f / 0.2820948f);
-        return new Dictionary<string, Vector4>(StringComparer.OrdinalIgnoreCase)
+        var values = new Dictionary<string, Vector4>(StringComparer.OrdinalIgnoreCase)
         {
             // Sky defines this as the direction the light rays travel, opposite
             // to the vector from the scene toward the sun. Avatar shaders use
@@ -1807,14 +1801,14 @@ public partial class MainWindow : Window
             ["u_averageSkyColor"] = new Vector4(skyColor, 0),
             ["u_averageSkyboxColor"] = new Vector4(skyColor, 0),
             ["u_averageProbeColor"] = GameAvatarProbeTexture.CreateAverageColor(skyColor),
-            ["u_probeShR0"] = new Vector4(probeL0.X, 0, 0, 0),
-            ["u_probeShR1"] = Vector4.Zero,
-            ["u_probeShG0"] = new Vector4(probeL0.Y, 0, 0, 0),
-            ["u_probeShG1"] = Vector4.Zero,
-            ["u_probeShB0"] = new Vector4(probeL0.Z, 0, 0, 0),
-            ["u_probeShB1"] = Vector4.Zero,
-            ["u_probeShRGB2"] = Vector4.Zero,
         };
+        // The Avatar vertex shader reads diffuse irradiance from the probe SH.
+        // A uniform preview environment has only the Y00 coefficient.
+        Span<Vector3> coefficients = stackalloc Vector3[9];
+        coefficients.Clear();
+        coefficients[0] = skyColor * (1f / 0.2820948f);
+        GameAvatarProbeTexture.WriteSphericalHarmonics(values, coefficients);
+        return values;
     }
 
     private static (Vector4 Color, float Apply, float IsDefault) ResolveAvatarDyeChannel(

@@ -23,6 +23,23 @@ internal static class GameAvatarProbeTexture
         return new Vector4(linearRgb, MathF.Max(luminance, 1.17549435e-38f));
     }
 
+    // The uploader transposes nine RGB coefficients into per-channel vectors.
+    // The last coefficient is kept as RGB because the vertex shader evaluates
+    // it against the same basis term (Nx² − Ny²) for all three channels.
+    internal static void WriteSphericalHarmonics(Dictionary<string, Vector4> values, ReadOnlySpan<Vector3> coefficients)
+    {
+        if (coefficients.Length != 9)
+            throw new ArgumentException("An Avatar probe requires nine RGB coefficients.", nameof(coefficients));
+
+        values["u_probeShR0"] = new Vector4(coefficients[0].X, coefficients[1].X, coefficients[2].X, coefficients[3].X);
+        values["u_probeShG0"] = new Vector4(coefficients[0].Y, coefficients[1].Y, coefficients[2].Y, coefficients[3].Y);
+        values["u_probeShB0"] = new Vector4(coefficients[0].Z, coefficients[1].Z, coefficients[2].Z, coefficients[3].Z);
+        values["u_probeShR1"] = new Vector4(coefficients[4].X, coefficients[5].X, coefficients[6].X, coefficients[7].X);
+        values["u_probeShG1"] = new Vector4(coefficients[4].Y, coefficients[5].Y, coefficients[6].Y, coefficients[7].Y);
+        values["u_probeShB1"] = new Vector4(coefficients[4].Z, coefficients[5].Z, coefficients[6].Z, coefficients[7].Z);
+        values["u_probeShRGB2"] = new Vector4(coefficients[8], 0);
+    }
+
     public static ShaderResourceView Create(Device device, byte[] encodedProbe)
     {
         if (encodedProbe.Length != BufferLength)
