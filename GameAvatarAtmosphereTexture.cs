@@ -42,23 +42,8 @@ internal static class GameAvatarAtmosphereTexture
 
     internal static Vector3[] BuildColors(ReadOnlySpan<Vector3> tints)
     {
-        if (tints.Length != 5) throw new ArgumentException("Ambience has five atmospheric tints.", nameof(tints));
-        foreach (var tint in tints)
-            if (!float.IsFinite(tint.X) || !float.IsFinite(tint.Y) || !float.IsFinite(tint.Z))
-                throw new ArgumentException("Atmospheric tints must be finite.", nameof(tints));
-
         var colors = new Vector3[Size * Size];
-        for (var x = 0; x < Size; x++)
-        {
-            var t = x / (float)(Size - 1);
-            var top = Weight(t, 1) + Weight(t, 1.25f);
-            var midTop = Weight(t, 0.75f);
-            var middle = Weight(t, 0.5f);
-            var midBottom = Weight(t, 0.25f);
-            var bottom = Weight(t, 0) + Weight(t, -0.25f);
-            colors[x] = (top * tints[0] + midTop * tints[1] + middle * tints[2] + midBottom * tints[3] + bottom * tints[4])
-                / (top + midTop + middle + midBottom + bottom);
-        }
+        BuildSphericalRamp(tints, colors.AsSpan(0, Size));
 
         // Each successive row samples the previous row with mirrored taps
         // whose distance from the center increases every four rows.
@@ -76,6 +61,28 @@ internal static class GameAvatarAtmosphereTexture
             }
         }
         return colors;
+    }
+
+    // The spherical atmosphere keeps the unquantized first row for CPU probe rays.
+    internal static void BuildSphericalRamp(ReadOnlySpan<Vector3> tints, Span<Vector3> ramp)
+    {
+        if (tints.Length != 5) throw new ArgumentException("Ambience has five atmospheric tints.", nameof(tints));
+        if (ramp.Length != Size) throw new ArgumentException($"The atmosphere ramp has {Size} entries.", nameof(ramp));
+        foreach (var tint in tints)
+            if (!float.IsFinite(tint.X) || !float.IsFinite(tint.Y) || !float.IsFinite(tint.Z))
+                throw new ArgumentException("Atmospheric tints must be finite.", nameof(tints));
+
+        for (var x = 0; x < Size; x++)
+        {
+            var t = x / (float)(Size - 1);
+            var top = Weight(t, 1) + Weight(t, 1.25f);
+            var midTop = Weight(t, 0.75f);
+            var middle = Weight(t, 0.5f);
+            var midBottom = Weight(t, 0.25f);
+            var bottom = Weight(t, 0) + Weight(t, -0.25f);
+            ramp[x] = (top * tints[0] + midTop * tints[1] + middle * tints[2] + midBottom * tints[3] + bottom * tints[4])
+                / (top + midTop + middle + midBottom + bottom);
+        }
     }
 
     private static float Weight(float t, float center)
