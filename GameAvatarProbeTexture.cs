@@ -23,6 +23,51 @@ internal static class GameAvatarProbeTexture
         return new Vector4(linearRgb, MathF.Max(luminance, 1.17549435e-38f));
     }
 
+    internal static void ProjectSphericalHarmonics(ReadOnlySpan<Vector3> directions,
+        ReadOnlySpan<Vector3> radiance, Span<Vector3> coefficients)
+    {
+        const int rayCount = 384;
+        const float weight = 0.0327249243855f; // 4π / 384
+        if (directions.Length != rayCount || radiance.Length != rayCount)
+            throw new ArgumentException($"An Avatar probe requires {rayCount} rays and samples.");
+        if (coefficients.Length != 9)
+            throw new ArgumentException("An Avatar probe requires nine RGB coefficients.", nameof(coefficients));
+
+        Span<Vector3> projected = stackalloc Vector3[9];
+        projected.Clear();
+        Span<float> basis = stackalloc float[9];
+        for (var ray = 0; ray < rayCount; ray++)
+        {
+            var direction = directions[ray];
+            var x = direction.X;
+            var y = direction.Y;
+            var z = direction.Z;
+            var xx = x * x;
+            var yy = y * y;
+            var zz = z * z;
+            basis[0] = 0.28209477663f;
+            basis[1] = 0.48860251904f * x;
+            basis[2] = 0.48860251904f * y;
+            basis[3] = 0.48860251904f * z;
+            basis[4] = 0.31539157033f * (2 * zz - xx - yy);
+            basis[5] = 1.09254837036f * y * z;
+            basis[6] = 1.09254837036f * z * x;
+            basis[7] = 1.09254837036f * x * y;
+            basis[8] = 0.54627418518f * (xx - yy);
+            var rgb = radiance[ray];
+            for (var term = 0; term < basis.Length; term++)
+            {
+                var scale = weight * basis[term];
+                var sum = projected[term];
+                projected[term] = new Vector3(
+                    MathF.FusedMultiplyAdd(rgb.X, scale, sum.X),
+                    MathF.FusedMultiplyAdd(rgb.Y, scale, sum.Y),
+                    MathF.FusedMultiplyAdd(rgb.Z, scale, sum.Z));
+            }
+        }
+        projected.CopyTo(coefficients);
+    }
+
     // The uploader transposes nine RGB coefficients into per-channel vectors.
     // The last coefficient is kept as RGB because the vertex shader evaluates
     // it against the same basis term (Nx² − Ny²) for all three channels.
