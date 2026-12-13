@@ -19,7 +19,11 @@ internal sealed record GameAvatarShaderProgram(
     IReadOnlyList<GameShaderUniformBlock> UniformBlocks,
     IReadOnlyList<GameShaderBinding> Bindings,
     string ShaderGroup,
-    string AssetDirectory);
+    string AssetDirectory)
+{
+    // The layered renderer consumes linear RGB and supplies its own SDR pass.
+    public byte[] ViewportFragmentBytecode { get; init; } = FragmentBytecode;
+}
 
 /// <summary>
 /// Loads the game's compiled Avatar SPIR-V stages and cross-compiles them to
@@ -105,7 +109,31 @@ internal static class GameAvatarShaderCompiler
                 Math.Max(compiled.ByteSize, reflected.ByteSize),
                 reflected.Fields));
         }
-        return new GameAvatarShaderProgram(shaderName, vertexStageSource, fragmentStageSource, vertexBytecode, fragmentBytecode, CreateHelixInputLayout(), uniformBlocks, bindings, shaderGroup, assetDirectory);
+        var program = new GameAvatarShaderProgram(shaderName, vertexStageSource, fragmentStageSource, vertexBytecode, fragmentBytecode, CreateHelixInputLayout(), uniformBlocks, bindings, shaderGroup, assetDirectory);
+        // Limit direct UNORM output conversion to the verified opaque Cham variant.
+        // Blended materials require linear compositing before display conversion.
+        if (shaderName == "AvatarCham" && shaderGroup == "Opaque")
+            return program with { ViewportFragmentBytecode = CompileSdrOutput(program, fragmentPath) };
+        return program;
+    }
+
+    private static byte[] CompileSdrOutput(GameAvatarShaderProgram program, string path)
+    {
+        var source = program.FragmentSource;
+        var output = Regex.Match(source, @"struct SPIRV_Cross_Output\s*\{\s*float4 (?<color>\w+)\s*:\s*SV_Target0;\s*\};");
+        var insertAt = source.LastIndexOf("return stage_output;", StringComparison.Ordinal);
+        if (!output.Success || insertAt < 0) return program.FragmentBytecode;
+
+        // Final RGB transfer from Tonemap_rec709_sRGB-13h, before dither.
+        // Preserve the material's alpha, discard, lighting and dye calculations.
+        var color = output.Groups["color"].Value;
+        var transfer = $$"""
+            float3 rgb = saturate(stage_output.{{color}}.rgb);
+            stage_output.{{color}}.rgb = lerp(1.0546875 * pow(rgb, 0.41650390625) - 0.05499267578125,
+                12.9140625 * rgb, step(rgb, 0.0031299591064453125));
+
+            """;
+        return CompileHlsl(source.Insert(insertAt, transfer), "ps_5_0", path);
     }
 
     private static string RenameStageBuffers(string source, string shaderName, string stage)

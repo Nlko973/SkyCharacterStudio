@@ -25,9 +25,9 @@ internal sealed class GameAvatarEffectsManager : DefaultEffectsManager
             var vertexReflector = new ShaderReflector();
             vertexReflector.Parse(program.VertexBytecode, ShaderStage.Vertex);
             var pixelReflector = new ShaderReflector();
-            pixelReflector.Parse(program.FragmentBytecode, ShaderStage.Pixel);
+            pixelReflector.Parse(program.ViewportFragmentBytecode, ShaderStage.Pixel);
             var vertex = new ShaderDescription($"SkyGameAvatarVS_{program.ShaderName}", ShaderStage.Vertex, vertexReflector, program.VertexBytecode);
-            var pixel = new ShaderDescription($"SkyGameAvatarPS_{program.ShaderName}", ShaderStage.Pixel, pixelReflector, program.FragmentBytecode);
+            var pixel = new ShaderDescription($"SkyGameAvatarPS_{program.ShaderName}", ShaderStage.Pixel, pixelReflector, program.ViewportFragmentBytecode);
             var layout = new InputLayoutDescription(program.VertexBytecode, program.VertexInputElements);
             techniqueLayout ??= layout;
             passes.Add(new ShaderPassDescription(PassName(program.ShaderName))
