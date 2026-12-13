@@ -122,6 +122,7 @@ public partial class MainWindow : Window
         };
         _animationTimer.Start();
         Closed += (_, _) => _animationTimer.Stop();
+        Closed += (_, _) => _viewModel.StopVoice();
         Closed += (_, _) => _gameEffectsManager?.Dispose();
         Loaded += async (_, _) =>
         {
@@ -602,6 +603,16 @@ public partial class MainWindow : Window
         if (sender is FrameworkElement { DataContext: WardrobeEntry item })
             await _viewModel.UnequipAsync(item);
     }
+
+    private void SelectVoice_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: VoiceTile voice }) _viewModel.SelectVoice(voice.Id);
+    }
+
+    private void Listen_Click(object sender, RoutedEventArgs e) =>
+        _viewModel.Listen((sender as Button)?.DataContext is VoiceTile voice ? voice.Id : _viewModel.EffectiveVoiceId);
+
+    private void StopVoice_Click(object sender, RoutedEventArgs e) => _viewModel.StopVoice();
 
     private async void Spell_Click(object sender, RoutedEventArgs e)
     {

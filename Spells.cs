@@ -41,12 +41,15 @@ public sealed partial class MainViewModel
         _ => Russian ? "Голос" : "Voice"
     }).Select(g => new SpellSection(g.Key, g.Select(Tile).ToArray()));
 
-    private static List<GameSpell> ReadSpells(string root, string? source, IReadOnlyList<WardrobeEntry> items)
+    private static List<GameSpell> ReadSpells(string root, string? source, IReadOnlyList<WardrobeEntry> items,
+        IReadOnlyList<GameVoice> voices)
     {
         var spells = new List<GameSpell>();
         if (source is null) return spells;
         var path = Path.Combine(root, "data", "Strings", "Base.lproj", "Localizable.strings");
-        var strings = File.Exists(path) ? File.ReadAllText(path) : "";
+        string strings;
+        try { strings = File.ReadAllText(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return spells; }
         void Add(string id, SpellSlot slot, string ru, string en, string icon, string? outfit = null)
         {
             var item = outfit is null ? null : items.FirstOrDefault(x => x.Name == "CharSkyKid_" + outfit);
@@ -60,6 +63,10 @@ public sealed partial class MainViewModel
         Add("grow", SpellSlot.Height, "Максимальный рост", "Maximum height", "UiMenuBuffGrow");
         Add("huge", SpellSlot.Size, "Гигант", "Huge", "UiMenuBuffHuge");
         Add("tiny", SpellSlot.Size, "Крошка", "Tiny", "UiMenuBuffTiny");
+        if (strings.Contains("\"consumable_name_shout_manatee_keychain\"", StringComparison.Ordinal)
+            && voices.FirstOrDefault(v => v.Id == "manatee" && v.Available) is { Icon: { } callIcon })
+            spells.Add(new GameSpell("shout_manatee_keychain", SpellSlot.Voice, "Голос ламантина", "Manatee call",
+                callIcon, Voice: "manatee"));
         Add("outfit_wing_none", SpellSlot.Cape, "Невидимый плащ", "Invisible cape", "UiOutfitCapeNone");
         Add("snowman_head", SpellSlot.Appearance, "Голова снеговика", "Snowman head",
             "UiMenuBuffDOW22SnowmanHead", "Hair_Snowman");
@@ -101,21 +108,23 @@ public sealed partial class MainViewModel
             }
             _activeSpells.Add(spell);
         }
-        await ReapplySpellsAsync();
+        await ReapplySpellsAsync(spell.Slot != SpellSlot.Voice);
         return true;
     }
 
     public async Task ClearSpellsAsync()
     {
+        bool updateOutfit = _activeSpells.Any(s => s.Slot != SpellSlot.Voice);
         _activeSpells.Clear();
-        await ReapplySpellsAsync();
+        await ReapplySpellsAsync(updateOutfit);
     }
 
-    private Task ReapplySpellsAsync()
+    private Task ReapplySpellsAsync(bool updateOutfit)
     {
         SpellMessage = "";
         RefreshSpells();
-        return BuildOutfitAsync();
+        RefreshVoices();
+        return updateOutfit ? BuildOutfitAsync() : Task.CompletedTask;
     }
 
     // Work on a snapshot. Equipped items, dyes and the mask restore slot belong to the base look.

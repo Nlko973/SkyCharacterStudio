@@ -160,6 +160,68 @@
               </ScrollViewer>
             </DockPanel>
           </TabItem>
+          <TabItem x:Name="VoiceTab" Header="{Binding UiText[voices]}">
+            <DockPanel>
+              <StackPanel DockPanel.Dock="Top">
+                <Border Background="{DynamicResource PanelRaised}" CornerRadius="11" Padding="12">
+                  <StackPanel>
+                    <TextBlock Text="{Binding UiText[current_call]}" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                    <TextBlock Text="{Binding EffectiveVoiceName}" FontSize="17" FontWeight="SemiBold" Margin="0,3"/>
+                    <TextBlock Text="{Binding UiText[voice_effect]}" Foreground="{DynamicResource Accent}" FontWeight="SemiBold"
+                               Visibility="{Binding VoiceOverridden, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                    <DockPanel Margin="0,8,0,0">
+                      <Button x:Name="StopVoiceButton" Content="{Binding UiText[stop_audio]}" DockPanel.Dock="Right"
+                              Margin="6,0,0,0" Padding="11,6" IsEnabled="{Binding PlayingVoice}" Click="StopVoice_Click"/>
+                      <Button x:Name="PlayCurrentVoice" Background="{DynamicResource Accent}" Content="{Binding UiText[listen]}"
+                              Padding="8,6" IsEnabled="{Binding CanPlayVoice}" Click="Listen_Click"/>
+                    </DockPanel>
+                    <TextBlock Text="{Binding PlaybackText}" TextWrapping="Wrap" FontSize="11" Margin="0,4,0,0"
+                               Foreground="{DynamicResource TextPrimary}" MinHeight="15"/>
+                  </StackPanel>
+                </Border>
+                <TextBlock Text="{Binding UiText[voice_hint]}" Margin="2,10,3,7" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                <TextBlock Text="{Binding UiText[voices_missing]}" Margin="2,8" TextWrapping="Wrap">
+                  <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers>
+                    <DataTrigger Binding="{Binding Voices.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                  </Style.Triggers></Style></TextBlock.Style>
+                </TextBlock>
+              </StackPanel>
+              <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl x:Name="VoiceOptions" ItemsSource="{Binding Voices}" Margin="0,0,4,0">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <DockPanel Margin="0,3">
+                        <Button DockPanel.Dock="Right" Width="87" Padding="4,0" Margin="5,0,0,0" FontSize="11" IsEnabled="{Binding Available}"
+                                Click="Listen_Click" Content="{Binding DataContext.UiText[listen], RelativeSource={RelativeSource AncestorType=Window}}"/>
+                        <Button Padding="5,6" Click="SelectVoice_Click" IsEnabled="{Binding Available}" HorizontalContentAlignment="Stretch"
+                                AutomationProperties.Name="{Binding Title}">
+                          <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                              <Style.Triggers>
+                                <DataTrigger Binding="{Binding Selected}" Value="True">
+                                  <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                  <Setter Property="BorderThickness" Value="2"/>
+                                </DataTrigger>
+                              </Style.Triggers>
+                            </Style>
+                          </Button.Style>
+                          <DockPanel>
+                            <Border Background="#302C47" CornerRadius="17" VerticalAlignment="Center" Margin="0,0,6,0">
+                              <Image Source="{Binding Icon}" Width="34" Height="34"/>
+                            </Border>
+                            <StackPanel VerticalAlignment="Center">
+                              <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" FontSize="12"/>
+                              <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource TextMuted}" FontSize="10" TextWrapping="Wrap"/>
+                            </StackPanel>
+                          </DockPanel>
+                        </Button>
+                      </DockPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </DockPanel>
+          </TabItem>
         </TabControl>
       </Border>
       <Border x:Name="SceneBorder" Grid.Column="2" Background="{DynamicResource Panel}" CornerRadius="14" ClipToBounds="True">
