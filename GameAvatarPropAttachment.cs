@@ -34,14 +34,7 @@ internal static class GameAvatarPropAttachment
             * Matrix4x4.CreateTranslation(offset);
     }
 
-    public static Matrix4x4? GetBindBackBone(MeshData? body)
-    {
-        var bone = body?.EmbeddedSkeleton?.FirstOrDefault(bone => bone.Name.Equals(BackBone, StringComparison.OrdinalIgnoreCase));
-        if (bone?.InverseBindMatrix is not { Length: >= 16 } m) return null;
-        var inverseBind = new Matrix4x4(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7],
-            m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15]);
-        return Matrix4x4.Invert(inverseBind, out var bind) ? bind : null;
-    }
+    public static Matrix4x4? GetBindBackBone(MeshData? body) => SkyMeshPose.GetBindBone(body, BackBone);
 
     public static Matrix4x4 ToPreview(Matrix4x4 local, Matrix4x4 boneWorld) =>
         PreviewBasis * local * boneWorld * PreviewBasis;

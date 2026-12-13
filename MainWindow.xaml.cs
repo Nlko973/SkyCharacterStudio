@@ -43,7 +43,7 @@ public partial class MainWindow : Window
     private readonly MainViewModel _viewModel = new();
     private Point _lastMouse;
     private bool _orbiting;
-    private bool _chibiMode;
+    private ChibiPreview? _chibi;
     private static readonly string SceneBackgroundPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SkyCharacterStudio", "scene-background.txt");
     private static readonly string PhotoFolderPath = Path.Combine(
@@ -599,37 +599,15 @@ public partial class MainWindow : Window
     private async void UnequipItem_Click(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { DataContext: WardrobeEntry item })
-        {
             await _viewModel.UnequipAsync(item);
-            if (item.Name.Equals("CharSkyKid_Mask_BasicQ", StringComparison.OrdinalIgnoreCase))
-            {
-                _chibiMode = false;
-                ChibiModeToggle.IsChecked = false;
-                _ = PrepareSelectedGameShaderAsync();
-            }
-        }
     }
 
-    private async void ChibiMode_Changed(object sender, RoutedEventArgs e)
+    private async void ChibiMode_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not CheckBox toggle) return;
-        if (_viewModel.SceneParts.Count == 0)
-        {
-            toggle.IsChecked = false;
-            _viewModel.ShaderStatus = "Load the character scene before enabling Chibi mode.";
-            return;
-        }
-        _chibiMode = toggle.IsChecked == true;
-        if (!await _viewModel.SetChibiMaskAsync(_chibiMode))
-        {
-            _chibiMode = false;
-            toggle.IsChecked = false;
-            return;
-        }
-        if (_viewModel.SceneParts.Count > 0) ShowMeshes(_viewModel.SceneParts);
-        if (_chibiMode)
-            _viewModel.ShaderStatus = "Chibi preview uses Sky's test_chibi scale (0.8); the game's height rig is still being matched.";
-        _ = PrepareSelectedGameShaderAsync();
+        // SceneParts already refreshes both the assembled rig and the shader materials.
+        if (_viewModel.SceneParts.Count == 0 || !await _viewModel.SetChibiMaskAsync(toggle.IsChecked == true))
+            toggle.GetBindingExpression(CheckBox.IsCheckedProperty)?.UpdateTarget();
     }
 
     private async void ViewSelected_Click(object sender, RoutedEventArgs e) => await _viewModel.ViewSelectedOnlyAsync();
@@ -686,6 +664,7 @@ public partial class MainWindow : Window
             else
             {
                 MeshVisual.Content = null;
+                _chibi = null;
                 _texturedParts.Clear();
                 EmptyState.Visibility = Visibility.Visible;
                 ObserveDyeItems(_viewModel.SelectedItem is null ? [] : [_viewModel.SelectedItem]);
@@ -1048,7 +1027,8 @@ public partial class MainWindow : Window
                     UseWingEffectSamplers = partItem.Definition.Type == "wing",
                 };
                 materials.Add((part, materialCore));
-                var transform = animatedProp?.Model.Transform ?? BuildPartTransform(part, parts, bodyBounds);
+                var transform = _texturedParts.FirstOrDefault(entry => ReferenceEquals(entry.Part, part)).Model?.Transform
+                    ?? BuildPartTransform(part, parts, bodyBounds);
                 var geometry = GameAvatarGeometryAdapter.Create(part.MeshData, transform, animatedMesh?.Geometry.Positions);
                 geometry.IsDynamic = animatedMesh is not null || animatedProp is not null;
                 if (geometry.IsDynamic)
@@ -1199,6 +1179,10 @@ public partial class MainWindow : Window
 
     private void ShowMeshes(IReadOnlyList<OutfitPreviewPart> parts)
     {
+        var chibi = parts.Any(part => MainViewModel.IsChibiMask(part.Item));
+        var keepCamera = chibi != (_chibi is not null) && _texturedParts.Count > 0 &&
+            _texturedParts.Select(entry => entry.Part.Item).Where(item => item.Definition.Type != "mask")
+                .ToHashSet().SetEquals(parts.Select(part => part.Item).Where(item => item.Definition.Type != "mask"));
         _scrollingTextures.Clear();
         _texturedParts.Clear();
         _animatedMeshes.Clear();
@@ -1206,7 +1190,8 @@ public partial class MainWindow : Window
         _animatedAvatars.Clear();
         var bodyBounds = ComputeBodyBounds(parts);
         var body = parts.FirstOrDefault(part => part.Item.Definition.Type.Equals("body", StringComparison.OrdinalIgnoreCase));
-        var backBone = _chibiMode ? null : GameAvatarPropAttachment.GetBindBackBone(body?.MeshData);
+        _chibi = chibi ? new ChibiPreview(body?.MeshData) : null;
+        var backBone = GameAvatarPropAttachment.GetBindBackBone(body?.MeshData);
         var backLocal = backBone is not null
             ? GameAvatarPropAttachment.CreateBackLocal(parts.Select(part => part.DyeSource).Distinct())
             : Matrix4x4.Identity;
@@ -1226,7 +1211,7 @@ public partial class MainWindow : Window
             {
                 var position = new Point3D(-x, y, -z);
                 mesh.Positions.Add(position);
-                allPositions.Add(transform.Transform(position));
+                if (!keepCamera) allPositions.Add(transform.Transform(position));
                 var uvIndex = mesh.Positions.Count - 1;
                 mesh.TextureCoordinates.Add(data.Uv0.Count > uvIndex
                     ? new Point(data.Uv0[uvIndex].U, data.Uv0[uvIndex].V)
@@ -1254,6 +1239,8 @@ public partial class MainWindow : Window
             mesh.Normals = normalCollection;
 
             var material = BuildItemMaterial(part);
+            // Frame the original rig so changing size does not auto-zoom it back to full height.
+            transform = _chibi?.Apply(transform, part.Item.Definition.Type) ?? transform;
             var model = new GeometryModel3D(mesh, material) { BackMaterial = material, Transform = transform };
             group.Children.Add(model);
             _texturedParts.Add((part, model));
@@ -1275,7 +1262,7 @@ public partial class MainWindow : Window
         var bounds = Rect3D.Empty;
         foreach (var part in bodyParts)
         {
-            var transform = BuildItemTransform(part.Item.Definition, includeChibi: false);
+            var transform = BuildItemTransform(part.Item.Definition);
             foreach (var (x, y, z) in part.MeshData.Vertices)
                 bounds.Union(transform.Transform(new Point3D(-x, y, -z)));
         }
@@ -1321,13 +1308,9 @@ public partial class MainWindow : Window
 
         var maskPart = parts.FirstOrDefault(candidate => candidate.Item.Definition.Type.Equals("mask", StringComparison.OrdinalIgnoreCase));
         var maskTransform = maskPart is null ? null : BuildItemTransform(maskPart.Item.Definition, addFaceNudge: false, bodyDefinition: bodyDefinition);
-        var faceBodyBounds = bodyBounds;
-        if (_chibiMode && bodyBounds is Rect3D unscaledBody)
-            faceBodyBounds = new Rect3D(unscaledBody.X, unscaledBody.Y * 0.84, unscaledBody.Z,
-                unscaledBody.SizeX, unscaledBody.SizeY * 0.84, unscaledBody.SizeZ);
         var maskEyeBounds = maskPart is null || maskTransform is null
             ? Rect3D.Empty
-            : ComputeMaskEyeBounds(maskPart, faceBodyBounds, maskTransform);
+            : ComputeMaskEyeBounds(maskPart, bodyBounds, maskTransform);
         var accessoryBounds = ComputeTransformedBounds(part.MeshData, transform);
         var dx = maskEyeBounds.IsEmpty ? 0 : maskEyeBounds.X + maskEyeBounds.SizeX * 0.5 - (accessoryBounds.X + accessoryBounds.SizeX * 0.5);
         var dy = maskEyeBounds.IsEmpty ? 0 : maskEyeBounds.Y + maskEyeBounds.SizeY * 0.5 - (accessoryBounds.Y + accessoryBounds.SizeY * 0.5);
@@ -1377,7 +1360,7 @@ public partial class MainWindow : Window
     private Vector3D? GetPropStowTranslation(MeshData propMesh, OutfitDefinition definition, Rect3D? bodyBounds, OutfitDefinition? bodyDefinition)
     {
         if (bodyBounds is not Rect3D body || body.IsEmpty || body.SizeY <= 0) return new Vector3D(0, 9.35, 3.0);
-        var baseTransform = BuildItemTransform(definition, includeChibi: false, addPropStow: false, bodyDefinition: bodyDefinition);
+        var baseTransform = BuildItemTransform(definition, addPropStow: false, bodyDefinition: bodyDefinition);
         var meshBounds = Rect3D.Empty;
         foreach (var (x, y, z) in propMesh.Vertices)
             meshBounds.Union(baseTransform.Transform(new Point3D(-x, y, -z)));
@@ -1406,6 +1389,7 @@ public partial class MainWindow : Window
         var nameToIndex = clip.Bones.Select((bone, index) => (bone.Name, index))
             .ToDictionary(pair => pair.Name, pair => pair.index, StringComparer.OrdinalIgnoreCase);
         var world = SkyMeshPose.BuildWorld(clip.Bones, pose);
+        _chibi?.UpdatePose(nameToIndex, world);
 
         foreach (var binding in _animatedMeshes)
         {
@@ -1436,7 +1420,7 @@ public partial class MainWindow : Window
             if (!IsItemAnimationClip(clip.Name, prop.Definition) || handIndex < 0)
             {
                 prop.Model.Transform = prop.BackLocal is { } localBack && backBoneIndex >= 0
-                    ? new MatrixTransform3D(ToWpfMatrix(GameAvatarPropAttachment.ToPreview(localBack, world[backBoneIndex])))
+                    ? PropTransform(GameAvatarPropAttachment.ToPreview(localBack, world[backBoneIndex]))
                     : prop.StowedTransform;
                 continue;
             }
@@ -1450,9 +1434,13 @@ public partial class MainWindow : Window
                 : Vector3.Zero;
             var local = Matrix4x4.CreateScale(scale) * Matrix4x4.CreateTranslation(offset);
             var worldTransform = handedness * local * world[handIndex] * handedness;
-            if (_chibiMode)
-                worldTransform *= Matrix4x4.CreateScale(1, 0.84f, 1) * Matrix4x4.CreateTranslation(0, -2, 0);
-            prop.Model.Transform = new MatrixTransform3D(ToWpfMatrix(worldTransform));
+            prop.Model.Transform = PropTransform(worldTransform);
+        }
+
+        Transform3D PropTransform(Matrix4x4 worldTransform)
+        {
+            var attachment = new MatrixTransform3D(ToWpfMatrix(worldTransform));
+            return _chibi?.Apply(attachment, "prop") ?? attachment;
         }
 
         if (GameShaderViewport.Visibility == Visibility.Visible)
@@ -1568,7 +1556,7 @@ public partial class MainWindow : Window
         };
     }
 
-    private Transform3D BuildItemTransform(OutfitDefinition definition, MeshData? propMesh = null, Rect3D? bodyBounds = null, bool includeChibi = true, bool addPropStow = true, bool addFaceNudge = true, OutfitDefinition? bodyDefinition = null)
+    private Transform3D BuildItemTransform(OutfitDefinition definition, MeshData? propMesh = null, Rect3D? bodyBounds = null, bool addPropStow = true, bool addFaceNudge = true, OutfitDefinition? bodyDefinition = null)
     {
         var type = definition.Type.ToLowerInvariant();
         var offset = type switch
@@ -1651,22 +1639,6 @@ public partial class MainWindow : Window
                 ? new Vector3D(0, 9.35, -3.0)
                 : GetPropStowTranslation(propMesh, definition, bodyBounds, bodyDefinition) ?? new Vector3D(0, 9.35, -3.0);
             group.Children.Add(new TranslateTransform3D(stow));
-        }
-        // The game's test_chibi NPC definition records scale 0.8 and height -2.
-        // Uniform scale alone hid the intended height change, so this preview
-        // applies a visible body/attachment proxy until the rig morph is decoded.
-        if (includeChibi && _chibiMode)
-        {
-            // The game profile gives height=-2.0. Until the exact rig morph is
-            // decoded, make that change visible: compress the outfit body in Y,
-            // keep the head-sized accessories full scale, and lower attachments
-            // onto the shortened torso. This is an explicit interim rig proxy.
-            if (type == "body")
-                group.Children.Add(new ScaleTransform3D(1, 0.84, 1));
-            else if (type is "wing" or "neck" or "cape")
-                group.Children.Add(new ScaleTransform3D(1, 0.84, 1));
-            else if (type != "feet")
-                group.Children.Add(new TranslateTransform3D(0, -2.0, 0));
         }
         return group;
     }

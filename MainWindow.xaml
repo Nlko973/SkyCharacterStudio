@@ -82,7 +82,7 @@
           </hx:Viewport3DX>
           <Border x:Name="SceneModeBadge" VerticalAlignment="Top" HorizontalAlignment="Left" Margin="16" Background="#CC191C27" CornerRadius="8" Padding="11,7"><TextBlock Text="{Binding SceneMode}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource TextMuted}"/></Border>
           <StackPanel x:Name="SceneActions" Orientation="Horizontal" VerticalAlignment="Top" HorizontalAlignment="Right" Margin="16">
-            <CheckBox x:Name="ChibiModeToggle" Content="{Binding UiText[chibi_mode]}" VerticalAlignment="Center" Margin="0,0,12,0" ToolTip="{Binding UiText[chibi_help]}" Checked="ChibiMode_Changed" Unchecked="ChibiMode_Changed"/>
+            <CheckBox x:Name="ChibiModeToggle" Content="{Binding UiText[chibi_mode]}" VerticalAlignment="Center" Margin="0,0,12,0" ToolTip="{Binding UiText[chibi_help]}" IsChecked="{Binding IsChibi, Mode=OneWay}" Click="ChibiMode_Click"/>
             <Button Content="📷  Save photo" Click="SaveScenePhoto_Click" Padding="11,7"/>
           </StackPanel>
           <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">

@@ -6,6 +6,15 @@ namespace SkyCharacterStudio;
 
 internal static class SkyMeshPose
 {
+    public static Matrix4x4? GetBindBone(MeshData? mesh, string name)
+    {
+        var bone = mesh?.EmbeddedSkeleton?.FirstOrDefault(bone => bone.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (bone?.InverseBindMatrix is not { Length: >= 16 } m) return null;
+        var inverseBind = new Matrix4x4(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7],
+            m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15]);
+        return Matrix4x4.Invert(inverseBind, out var bind) ? bind : null;
+    }
+
     public static Matrix4x4[] BuildWorld(IReadOnlyList<SkyBone> bones, SkyPose[] frame)
     {
         var world = new Matrix4x4[bones.Count];

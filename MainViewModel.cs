@@ -58,7 +58,6 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private int _sceneRevision;
     private readonly Dictionary<string, WardrobeEntry> _equippedByType = new(StringComparer.OrdinalIgnoreCase);
     private WardrobeEntry? _maskBeforeChibi;
-    private bool _chibiMaskActive;
     private readonly HashSet<string> _ownedItemNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _favoriteItemNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _integratedShoesItemNames = new(StringComparer.OrdinalIgnoreCase);
@@ -131,6 +130,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
     public ObservableCollection<WardrobeEntry> WardrobeItems { get; } = [];
     public ObservableCollection<WardrobeEntry> EquippedItems { get; } = [];
+    public bool IsChibi => IsChibiMask(_equippedByType.GetValueOrDefault("mask"));
     public ObservableCollection<SavedOutfitEntry> SavedOutfits { get; } = [];
     public ObservableCollection<string> Categories { get; } = ["All"];
     public ObservableCollection<string> Subcategories { get; } = ["All"];
@@ -267,7 +267,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         ["hair_accessories"] = "Hair accessories", ["head_accessories"] = "Head accessories", ["held"] = "Held props", ["furniture"] = "Furniture", ["placeable"] = "Placeable props",
         ["animation_category"] = "Clip category", ["animation_all"] = "All clips", ["animation_player"] = "Collectible actions", ["animation_other"] = "Other animations and poses",
         ["animation_search"] = "Search animation, emote, or pose", ["static_poses"] = "STATIC POSES", ["pose_stand"] = "Stand", ["pose_sit"] = "Sit", ["pose_squat"] = "Sit 2", ["pose_lie"] = "Lie down",
-        ["chibi_mode"] = "Chibi mask", ["chibi_help"] = "Equip Sky's Chibi mask. Character proportions follow the game when its rig morph is supported."
+        ["chibi_mode"] = "Chibi", ["chibi_help"] = "Preview Chibi proportions. Switch off to restore your previous height and mask."
     };
     private static readonly IReadOnlyDictionary<string, string> RussianUiText = new Dictionary<string, string>
     {
@@ -280,7 +280,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         ["poses_animations"] = "ПОЗЫ И АНИМАЦИИ", ["animation_label"] = "Анимация персонажа", ["animation_help"] = "Выберите кадр, чтобы зафиксировать позу.", ["play"] = "▶  Старт", ["pause"] = "Ⅱ  Пауза", ["frame"] = "Кадр",
         ["animation_category"] = "Категория клипов", ["animation_all"] = "Все клипы", ["animation_player"] = "Коллекционные действия", ["animation_other"] = "Другие анимации и позы",
         ["animation_search"] = "\u041f\u043e\u0438\u0441\u043a \u044d\u043c\u043e\u0446\u0438\u0438, \u0430\u043d\u0438\u043c\u0430\u0446\u0438\u0438 \u0438\u043b\u0438 \u043f\u043e\u0437\u044b", ["static_poses"] = "\u0421\u0422\u0410\u0422\u0418\u0427\u041d\u042b\u0415 \u041f\u041e\u0417\u044b", ["pose_stand"] = "\u0421\u0442\u043e\u044f\u0442\u044c", ["pose_sit"] = "\u0421\u0438\u0434\u0435\u0442\u044c", ["pose_squat"] = "\u0421\u0438\u0434\u0435\u0442\u044c 2", ["pose_lie"] = "\u041b\u0435\u0436\u0430\u0442\u044c",
-        ["chibi_mode"] = "\u0427\u0438\u0431\u0438-\u043c\u0430\u0441\u043a\u0430", ["chibi_help"] = "\u041d\u0430\u0434\u0435\u0442\u044c \u0447\u0438\u0431\u0438-\u043c\u0430\u0441\u043a\u0443 Sky; \u043f\u0440\u043e\u043f\u043e\u0440\u0446\u0438\u0438 \u0442\u0435\u043b\u0430 \u0432 \u044d\u0442\u043e\u043c \u043f\u0440\u0435\u0432\u044c\u044e \u043f\u043e\u043a\u0430 \u043f\u0440\u0438\u0431\u043b\u0438\u0436\u0451\u043d\u044b.",
+        ["chibi_mode"] = "Чиби", ["chibi_help"] = "Примерить чиби. При выключении вернутся прежний рост и маска. Пропорции в редакторе приблизительные.",
         ["language"] = "ЯЗЫК", ["theme"] = "ТЕМА", ["wardrobe"] = "КАТАЛОГ ГАРДЕРОБА", ["scan"] = "Сканировать файлы игры", ["search"] = "Поиск предмета, модели или сезона",
         ["view"] = "Показать только выбранный предмет", ["owned_add"] = "Добавить в «Мои предметы»", ["owned_remove"] = "Убрать из «Моих предметов»",
         ["shoes_add"] = "Отметить как костюм с обувью", ["shoes_remove"] = "Убрать из костюмов с обувью",
@@ -439,6 +439,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             WardrobeItems.Clear();
             EquippedItems.Clear();
             _equippedByType.Clear();
+            _maskBeforeChibi = null;
             SelectedItem = null;
             SceneParts = [];
             SelectedName = "—";
@@ -564,10 +565,18 @@ public sealed class MainViewModel : INotifyPropertyChanged
         await BuildOutfitAsync();
     }
 
+    internal static bool IsChibiMask(WardrobeEntry? item) =>
+        item?.Definition is { Type: "mask", OutfitEvent: "ChibiOutfit" };
+
     private bool ApplyEquipmentSelection(WardrobeEntry entry)
     {
         var item = GetPrimarySlotItem(entry);
         var type = item.Definition.Type;
+        if (type == "mask")
+        {
+            if (!IsChibiMask(item)) _maskBeforeChibi = null;
+            else if (!IsChibi) _maskBeforeChibi = _equippedByType.GetValueOrDefault(type);
+        }
         if (item.Mesh.Equals("Outfit_None", StringComparison.OrdinalIgnoreCase))
         {
             _equippedByType.Remove(type);
@@ -597,29 +606,29 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         var slot = _equippedByType.FirstOrDefault(pair => ReferenceEquals(pair.Value, item));
         if (slot.Key is null) return;
+        if (IsChibiMask(item))
+        {
+            await SetChibiMaskAsync(false);
+            return;
+        }
         _equippedByType.Remove(slot.Key);
-        if (item.Name.Equals("CharSkyKid_Mask_BasicQ", StringComparison.OrdinalIgnoreCase))
-            _chibiMaskActive = false;
         RefreshEquippedItems();
         await BuildOutfitAsync();
     }
 
     public async Task<bool> SetChibiMaskAsync(bool enabled)
     {
-        if (_chibiMaskActive == enabled) return true;
-        var chibiMask = _allItems.FirstOrDefault(item =>
-            item.Name.Equals("CharSkyKid_Mask_BasicQ", StringComparison.OrdinalIgnoreCase)
-            && item.CanEquip);
-        if (enabled && chibiMask is null)
-        {
-            StatusText = "The game's Chibi mask mesh was not found. Scan the selected Sky folder first.";
-            return false;
-        }
-
+        if (IsChibi == enabled) return true;
         if (enabled)
         {
-            _equippedByType.TryGetValue("mask", out _maskBeforeChibi);
-            _equippedByType["mask"] = chibiMask!;
+            var chibiMask = _allItems.Where(item => IsChibiMask(item) && item.CanEquip && item.MeshPath is not null)
+                .OrderByDescending(item => item.Name == "CharSkyKid_Mask_BasicQ").FirstOrDefault();
+            if (chibiMask is null)
+            {
+                StatusText = "The game's Chibi mask mesh was not found. Scan the selected Sky folder first.";
+                return false;
+            }
+            ApplyEquipmentSelection(chibiMask);
         }
         else if (_maskBeforeChibi is not null)
         {
@@ -631,7 +640,6 @@ public sealed class MainViewModel : INotifyPropertyChanged
             _equippedByType.Remove("mask");
         }
 
-        _chibiMaskActive = enabled;
         RefreshEquippedItems();
         await BuildOutfitAsync();
         return true;
@@ -709,14 +717,15 @@ public sealed class MainViewModel : INotifyPropertyChanged
             return;
         }
 
-        var chibiMask = _chibiMaskActive ? _equippedByType.GetValueOrDefault("mask") : null;
+        var chibiMask = IsChibi ? _equippedByType["mask"] : null;
         _equippedByType.Clear();
+        _maskBeforeChibi = null;
         // Equip an integrated outfit last so its native selection clears footwear.
         foreach (var item in candidates.OrderBy(item => item.Definition.IsOnesie))
             ApplyEquipmentSelection(item);
         if (chibiMask is not null)
         {
-            _maskBeforeChibi = _equippedByType.GetValueOrDefault("mask");
+            if (!IsChibi) _maskBeforeChibi = _equippedByType.GetValueOrDefault("mask");
             _equippedByType["mask"] = chibiMask;
         }
         RefreshEquippedItems();
@@ -771,6 +780,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         var saved = requested ?? SelectedSavedOutfit;
         if (saved is null) return;
         _equippedByType.Clear();
+        _maskBeforeChibi = null;
         var savedItems = saved.ItemNames.Select(name => _allItems.FirstOrDefault(
             candidate => candidate.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
             .OfType<WardrobeEntry>().Where(item => item.CanEquip && item.MeshPath is not null);
@@ -963,6 +973,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     private void RefreshEquippedItems()
     {
+        OnPropertyChanged(nameof(IsChibi));
         EquippedItems.Clear();
         var equipped = _equippedByType.Values.ToHashSet();
         foreach (var entry in _allItems) entry.SetEquipped(equipped.Contains(entry));
