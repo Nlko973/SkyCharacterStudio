@@ -110,9 +110,9 @@ internal static class GameAvatarShaderCompiler
                 reflected.Fields));
         }
         var program = new GameAvatarShaderProgram(shaderName, vertexStageSource, fragmentStageSource, vertexBytecode, fragmentBytecode, CreateHelixInputLayout(), uniformBlocks, bindings, shaderGroup, assetDirectory);
-        // Limit direct UNORM output conversion to the verified opaque Cham variant.
-        // Blended materials require linear compositing before display conversion.
-        if (shaderName == "AvatarCham" && shaderGroup == "Opaque")
+        // These passes write opaque pixels directly to the UNORM viewport.
+        // Alpha-tested strokes discard uncovered pixels before RGB conversion.
+        if ((shaderName, shaderGroup) is ("AvatarCham", "Opaque") or ("AvatarScrollAlphaTest", "AlphaTestOpaque"))
             return program with { ViewportFragmentBytecode = CompileSdrOutput(program, fragmentPath) };
         return program;
     }
