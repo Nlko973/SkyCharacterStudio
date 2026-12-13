@@ -119,7 +119,19 @@
                   </Style.Triggers></Style></TextBlock.Style>
                 </TextBlock>
               </StackPanel>
-              <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <TabControl x:Name="SpellTabs" Margin="0,8,0,0" Foreground="{DynamicResource TextPrimary}">
+                <TabControl.Template>
+                  <ControlTemplate TargetType="TabControl">
+                    <DockPanel>
+                      <Border DockPanel.Dock="Top" Background="{DynamicResource PanelRaised}" CornerRadius="10" Padding="3" Margin="0,0,0,6">
+                        <UniformGrid IsItemsHost="True" Columns="2"/>
+                      </Border>
+                      <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"/>
+                    </DockPanel>
+                  </ControlTemplate>
+                </TabControl.Template>
+                <TabItem Header="{Binding UiText[spell_preview]}" Style="{StaticResource SettingsTabItem}" Width="Auto">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel>
                   <TextBlock Text="{Binding UiText[spell_hint]}" FontSize="11" Foreground="{DynamicResource TextMuted}" Margin="2,6,6,0" TextWrapping="Wrap"/>
                   <ItemsControl x:Name="SpellGroups" ItemsSource="{Binding SpellCatalog}">
@@ -157,7 +169,68 @@
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
                 </StackPanel>
-              </ScrollViewer>
+                </ScrollViewer>
+                </TabItem>
+                <TabItem Header="{Binding LibraryTitle}" Style="{StaticResource SettingsTabItem}" Width="Auto">
+                  <DockPanel>
+                    <StackPanel DockPanel.Dock="Top">
+                      <Grid Margin="0,4">
+                        <TextBox x:Name="SpellSearch" Text="{Binding SpellQuery, UpdateSourceTrigger=PropertyChanged}"
+                                 AutomationProperties.Name="{Binding UiText[spell_search]}"/>
+                        <TextBlock Text="{Binding UiText[spell_search]}" IsHitTestVisible="False" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextMuted}" Margin="12,0">
+                          <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers>
+                            <DataTrigger Binding="{Binding SpellQuery}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                          </Style.Triggers></Style></TextBlock.Style>
+                        </TextBlock>
+                      </Grid>
+                      <CheckBox x:Name="EffectTypes" IsChecked="{Binding ShowEffectTypes}" Content="{Binding EffectsTitle}"
+                                Foreground="{DynamicResource TextPrimary}" Margin="3,6,0,9"/>
+                      <TextBlock Text="{Binding UiText[spell_no_match]}" Foreground="{DynamicResource TextMuted}" Margin="4,8">
+                        <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers>
+                          <DataTrigger Binding="{Binding LibraryRows.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                        </Style.Triggers></Style></TextBlock.Style>
+                      </TextBlock>
+                    </StackPanel>
+                    <ListBox x:Name="AllSpellList" ItemsSource="{Binding LibraryRows}" Background="Transparent" BorderThickness="0"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.VirtualizationMode="Recycling"
+                             VirtualizingPanel.ScrollUnit="Pixel">
+                      <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                          <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+                            <Border Background="{DynamicResource PanelRaised}" Padding="9" CornerRadius="10" Margin="0,2,4,3">
+                              <ContentPresenter/>
+                            </Border>
+                          </ControlTemplate></Setter.Value></Setter>
+                        </Style>
+                      </ListBox.ItemContainerStyle>
+                      <ListBox.ItemTemplate>
+                        <DataTemplate>
+                          <StackPanel>
+                            <DockPanel>
+                              <Border Background="#302C47" CornerRadius="17" VerticalAlignment="Center" Margin="0,0,8,0">
+                                <Image Source="{Binding Icon}" Width="34" Height="34" ToolTip="{Binding IconHint}"/>
+                              </Border>
+                              <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding Id}" FontSize="10" Foreground="{DynamicResource TextMuted}" TextWrapping="Wrap"/>
+                              </StackPanel>
+                            </DockPanel>
+                            <TextBlock Text="{Binding Description}" FontSize="11" Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap" Margin="0,6,0,0">
+                              <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
+                                <DataTrigger Binding="{Binding Description}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                              </Style.Triggers></Style></TextBlock.Style>
+                            </TextBlock>
+                            <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource TextMuted}" FontSize="11" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                            <Button Content="{Binding Action}" Click="Spell_Click" Padding="7,5" Margin="0,7,0,0" BorderBrush="{DynamicResource Accent}"
+                                    Visibility="{Binding CanPreview, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                          </StackPanel>
+                        </DataTemplate>
+                      </ListBox.ItemTemplate>
+                    </ListBox>
+                  </DockPanel>
+                </TabItem>
+              </TabControl>
             </DockPanel>
           </TabItem>
           <TabItem x:Name="VoiceTab" Header="{Binding UiText[voices]}">

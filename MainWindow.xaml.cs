@@ -617,6 +617,7 @@ public partial class MainWindow : Window
     private async void Spell_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button { DataContext: SpellTile tile }) await _viewModel.ToggleSpellAsync(tile.Id);
+        else if (sender is Button { DataContext: SpellRow { Preview: { } id } }) await _viewModel.ToggleSpellAsync(id);
     }
 
     private async void ClearSpells_Click(object sender, RoutedEventArgs e) => await _viewModel.ClearSpellsAsync();

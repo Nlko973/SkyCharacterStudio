@@ -247,6 +247,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         ["closet"] = "Outfits", ["spells"] = "Spells", ["active_spells"] = "Active", ["clear_spells"] = "Clear all",
         ["spell_hint"] = "Preview sizes are approximate. Combine one height and one size spell.",
         ["remove_spell"] = "Remove spell",
+        ["spell_preview"] = "Preview", ["spell_search"] = "Search by name or ID", ["spell_no_match"] = "No matches",
         ["voices"] = "Voices", ["listen"] = "Listen", ["stop_audio"] = "Stop", ["current_call"] = "Active voice",
         ["voice_effect"] = "A spell overrides your selection", ["voice_hint"] = "Select a name to set your voice. Listen cycles through the original samples.",
         ["voices_missing"] = "No voices found. Check CollectibleDefs.json in the selected Sky installation.",
@@ -281,6 +282,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         ["closet"] = "Гардероб", ["spells"] = "Чары", ["active_spells"] = "Активные", ["clear_spells"] = "Снять все",
         ["spell_hint"] = "Рост в предпросмотре примерный. Сочетайте Чиби с Крошкой, а Максимальный рост с Гигантом.",
         ["remove_spell"] = "Снять чары",
+        ["spell_preview"] = "Примерка", ["spell_search"] = "Поиск по названию или ID", ["spell_no_match"] = "Ничего не найдено",
         ["voices"] = "Голоса", ["listen"] = "Прослушать", ["stop_audio"] = "Стоп", ["current_call"] = "Текущий голос",
         ["voice_effect"] = "Действует чара голоса", ["voice_hint"] = "Нажмите на имя для выбора. Кнопка «Прослушать» перебирает игровые образцы.",
         ["voices_missing"] = "Голоса не найдены. Проверьте CollectibleDefs.json в выбранной папке Sky.",
@@ -448,7 +450,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             var maskPath = catalog.Items.FirstOrDefault(item => IsChibiMask(item) && item.MeshPath is not null)?.MeshPath;
             var source = maskPath ?? catalog.Items.FirstOrDefault(item => item.MeshPath is not null)?.MeshPath;
             var voices = await Task.Run(() => ReadVoices(result.InstallRoot, source));
-            var spells = await Task.Run(() => ReadSpells(result.InstallRoot, source, catalog.Items, voices));
+            var (spells, texts) = await Task.Run(() =>
+            {
+                var strings = ReadSpellStrings(result.InstallRoot, "Base");
+                var previews = ReadSpells(strings, source, catalog.Items, voices);
+                return (previews, ReadSpellLibrary(result.InstallRoot, source, previews, strings));
+            });
             ChibiIcon = maskPath is null ? null : await Task.Run(() => GameIconLoader.Load(maskPath, "UiMenuBuffChibi"));
             OnPropertyChanged(nameof(ChibiIcon));
 
@@ -460,6 +467,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             _allItems.AddRange(catalog.Items);
             _spells.Clear();
             _spells.AddRange(spells);
+            _spellTexts = texts;
             _activeSpells.Clear();
             LoadVoices(voices);
             SpellMessage = "";

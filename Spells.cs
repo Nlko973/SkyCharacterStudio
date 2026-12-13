@@ -1,5 +1,4 @@
-﻿using System.IO;
-using System.Windows.Media.Imaging;
+﻿using System.Windows.Media.Imaging;
 
 namespace SkyCharacterStudio;
 
@@ -10,7 +9,7 @@ internal readonly record struct AvatarSize(double Scale, double Height)
     public static readonly AvatarSize Chibi = new(0.8, -2);
 }
 
-internal enum SpellSlot { Height, Size, Appearance, Hat, Cape, Voice }
+internal enum SpellSlot { Height, Size, Appearance, Body, Hat, Prop, Cape, Voice }
 
 internal sealed record GameSpell(string Id, SpellSlot Slot, string Russian, string English,
     BitmapSource Icon, WardrobeEntry? Item = null, string? Voice = null);
@@ -35,26 +34,22 @@ public sealed partial class MainViewModel
     public IEnumerable<SpellSection> SpellCatalog => _spells.GroupBy(s => s.Slot switch
     {
         SpellSlot.Height or SpellSlot.Size => Russian ? "Рост" : "Height",
-        SpellSlot.Hat => Russian ? "Предметы" : "Items",
-        SpellSlot.Appearance => Russian ? "Облик" : "Appearance",
+        SpellSlot.Hat or SpellSlot.Prop => Russian ? "Предметы" : "Items",
+        SpellSlot.Appearance or SpellSlot.Body => Russian ? "Облик" : "Appearance",
         SpellSlot.Cape => Russian ? "Визуальные эффекты" : "Visual effects",
         _ => Russian ? "Голос" : "Voice"
     }).Select(g => new SpellSection(g.Key, g.Select(Tile).ToArray()));
 
-    private static List<GameSpell> ReadSpells(string root, string? source, IReadOnlyList<WardrobeEntry> items,
+    private static List<GameSpell> ReadSpells(IReadOnlyDictionary<string, string> strings, string? source, IReadOnlyList<WardrobeEntry> items,
         IReadOnlyList<GameVoice> voices)
     {
         var spells = new List<GameSpell>();
         if (source is null) return spells;
-        var path = Path.Combine(root, "data", "Strings", "Base.lproj", "Localizable.strings");
-        string strings;
-        try { strings = File.ReadAllText(path); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return spells; }
         void Add(string id, SpellSlot slot, string ru, string en, string icon, string? outfit = null)
         {
             var item = outfit is null ? null : items.FirstOrDefault(x => x.Name == "CharSkyKid_" + outfit);
             if (outfit is not null && item?.MeshPath is null) return;
-            if (slot != SpellSlot.Appearance && !strings.Contains($"\"consumable_name_{id}\"", StringComparison.Ordinal)) return;
+            if (slot is not (SpellSlot.Appearance or SpellSlot.Body) && !strings.ContainsKey("consumable_name_" + id)) return;
             if (GameIconLoader.Load(source, icon) is { } bitmap)
                 spells.Add(new GameSpell(id, slot, ru, en, bitmap, item));
         }
@@ -63,13 +58,17 @@ public sealed partial class MainViewModel
         Add("grow", SpellSlot.Height, "Максимальный рост", "Maximum height", "UiMenuBuffGrow");
         Add("huge", SpellSlot.Size, "Гигант", "Huge", "UiMenuBuffHuge");
         Add("tiny", SpellSlot.Size, "Крошка", "Tiny", "UiMenuBuffTiny");
-        if (strings.Contains("\"consumable_name_shout_manatee_keychain\"", StringComparison.Ordinal)
+        if (strings.ContainsKey("consumable_name_shout_manatee_keychain")
             && voices.FirstOrDefault(v => v.Id == "manatee" && v.Available) is { Icon: { } callIcon })
             spells.Add(new GameSpell("shout_manatee_keychain", SpellSlot.Voice, "Голос ламантина", "Manatee call",
                 callIcon, Voice: "manatee"));
         Add("outfit_wing_none", SpellSlot.Cape, "Невидимый плащ", "Invisible cape", "UiOutfitCapeNone");
         Add("snowman_head", SpellSlot.Appearance, "Голова снеговика", "Snowman head",
             "UiMenuBuffDOW22SnowmanHead", "Hair_Snowman");
+        Add("snowman_body", SpellSlot.Body, "Тело снеговика", "Snowman body",
+            "UiMenuBuffDOW22SnowmanBody", "Body_Snowman");
+        Add("outfit_prop_cannon_pin", SpellSlot.Prop, "Пушка за спиной", "Cannon on back",
+            "UiOutfitPropCannon", "Prop_Cannon_Pin");
         foreach (var (suffix, ru, en) in new[] {
             ("Crab", "Краб", "Crab"), ("Manta", "Манта", "Manta"), ("Crown", "Корона", "Crown"),
             ("Jellyfish", "Медуза", "Jellyfish"), ("Krill", "Тёмный дракон", "Dark dragon") })
@@ -88,6 +87,9 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(SpellCatalog));
         OnPropertyChanged(nameof(SpellCount));
         OnPropertyChanged(nameof(HasSpells));
+        OnPropertyChanged(nameof(LibraryTitle));
+        OnPropertyChanged(nameof(EffectsTitle));
+        OnPropertyChanged(nameof(LibraryRows));
     }
 
     public async Task<bool> ToggleSpellAsync(string id)
@@ -134,6 +136,7 @@ public sealed partial class MainViewModel
         foreach (var spell in _activeSpells)
         {
             if (spell.Slot == SpellSlot.Cape) slots.Remove("wing");
+            if (spell.Item?.Definition is { Type: "body", IsOnesie: true }) slots.Remove("feet");
             if (spell.Item is { } item) slots[item.Definition.Type] = item;
         }
         return slots.Values;
