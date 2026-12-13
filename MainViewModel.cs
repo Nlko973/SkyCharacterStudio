@@ -39,7 +39,6 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private string _installPath = DefaultInstall;
     private string _statusText = "Ready";
     private string _catalogSummary = "Choose a game folder to begin";
-    private string _selectedName = "—";
     private string _detailsText = "Select a game item to inspect its metadata.";
     private string _ownedButtonText = "Add selected to My items";
     private string _ownedSummary = "My items: 0";
@@ -52,6 +51,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private int _thumbnailRevision;
     private const int PageSize = 48;
     private WardrobeEntry? _selectedItem;
+    private WardrobeEntry? _selectedEquippedItem;
     private SavedOutfitEntry? _selectedSavedOutfit;
     private IReadOnlyList<OutfitPreviewPart> _sceneParts = [];
     private string _sceneMode = "OUTFIT PREVIEW";
@@ -262,6 +262,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         ["default_body_unavailable"] = "The game’s Classic Short Pants mesh is required to equip shoes with this outfit.",
         ["saved_outfits"] = "SAVED LOOKS", ["save_outfit"] = "Save current look", ["wear_saved"] = "Wear selected look", ["load_saved"] = "Load look", ["delete_saved"] = "Delete look",
         ["current_outfit"] = "YOUR LOOK", ["definition"] = "GAME ITEM DEFINITION",
+        ["copy_id"] = "Copy ID", ["id_copied"] = "Copied ID", ["copy_failed"] = "Clipboard unavailable. Try again.",
         ["dyes"] = "GAME DYE COLORS · OPTIONS", ["dye_help"] = "Each item dyes specific areas. Choices are saved; the preview keeps its original colors until those masks are decoded.",
         ["dye_primary"] = "Primary color", ["dye_pattern"] = "Pattern", ["dye_variants"] = "Dye combinations",
         ["dye_reset"] = "Reset dyes",
@@ -307,6 +308,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         ["default_body_unavailable"] = "Чтобы надеть обувь с этим костюмом, нужен игровой меш базовых коротких штанов.",
         ["saved_outfits"] = "СОХРАНЁННЫЕ ОБРАЗЫ", ["save_outfit"] = "Сохранить текущий образ", ["wear_saved"] = "Надеть выбранный образ", ["load_saved"] = "Загрузить образ", ["delete_saved"] = "Удалить образ",
         ["current_outfit"] = "ВАШ ОБРАЗ", ["definition"] = "ДАННЫЕ ИГРОВОГО ПРЕДМЕТА",
+        ["copy_id"] = "Скопировать ID", ["id_copied"] = "ID скопирован", ["copy_failed"] = "Буфер обмена недоступен. Попробуйте ещё раз.",
         ["dyes"] = "ЦВЕТА ИГРЫ · ВАРИАНТЫ",
         ["orbit"] = "Перетаскивание — вращение · Колесо — масштаб", ["readonly"] = "ФАЙЛЫ ИГРЫ · ТОЛЬКО ЧТЕНИЕ",
         ["all"] = "Все", ["favorites"] = "Избранное", ["pants"] = "Одежда", ["masks"] = "Маски", ["hair"] = "Волосы", ["capes"] = "Накидки", ["items"] = "Предметы",
@@ -317,9 +319,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public IReadOnlyList<OutfitPreviewPart> SceneParts { get => _sceneParts; private set => Set(ref _sceneParts, value); }
     public string SceneMode { get => _sceneMode; private set => Set(ref _sceneMode, value); }
     public string StatusText { get => _statusText; private set => Set(ref _statusText, value); }
+    internal void ReportIdCopy(string? id) =>
+        StatusText = id is null ? UiText["copy_failed"] : $"{UiText["id_copied"]} · {id}";
     public string ShaderStatus { get => _shaderStatus; set => Set(ref _shaderStatus, value); }
     public string CatalogSummary { get => _catalogSummary; private set => Set(ref _catalogSummary, value); }
-    public string SelectedName { get => _selectedName; private set => Set(ref _selectedName, value); }
+    public WardrobeEntry? InspectedItem => SelectedEquippedItem ?? SelectedItem;
+    public string SelectedName => InspectedItem?.DisplayName ?? "—";
     public string DetailsText { get => _detailsText; private set => Set(ref _detailsText, value); }
     public string OwnedButtonText { get => _ownedButtonText; private set => Set(ref _ownedButtonText, value); }
     public string OwnedSummary { get => _ownedSummary; private set => Set(ref _ownedSummary, value); }
@@ -413,6 +418,25 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         set { if (Set(ref _selectedSeason, value ?? "All")) ApplyFilter(); }
     }
 
+    public WardrobeEntry? SelectedEquippedItem
+    {
+        get => _selectedEquippedItem;
+        set
+        {
+            if (!Set(ref _selectedEquippedItem, value)) return;
+            if (value is null)
+            {
+                if (SelectedItem is null) ShowDetails(null);
+                return;
+            }
+            // Inspect the existing outfit without re-equipping the item or changing its dyes.
+            SelectedItem = null;
+            ShowDetails(value);
+            if (SceneParts.FirstOrDefault(part => part.Item == value) is { } part)
+                AppendMeshDetails(value, part.MeshData);
+        }
+    }
+
     public WardrobeEntry? SelectedItem
     {
         get => _selectedItem;
@@ -424,8 +448,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             OnPropertyChanged(nameof(CanViewSelected));
             if (value is null)
             {
-                SelectedName = "—";
-                DetailsText = "Select a game item to inspect its metadata.";
+                if (SelectedEquippedItem is not null) return;
+                ShowDetails(null);
                 if (_equippedByType.Count > 0)
                     _ = BuildOutfitAsync();
                 else
@@ -433,6 +457,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             }
             else
             {
+                SelectedEquippedItem = null;
                 _ = SelectItemAsync(value);
             }
         }
@@ -478,7 +503,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             _maskBeforeChibi = null;
             SelectedItem = null;
             SceneParts = [];
-            SelectedName = "—";
+            SelectedEquippedItem = null;
             DetailsText = "Mesh metadata will appear here.";
             LoadOwnedItems();
             LoadFavoriteItems();
@@ -533,15 +558,32 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         }
     }
 
-    private async Task LoadItemAsync(WardrobeEntry entry, bool showOnly = false)
+    private void ShowDetails(WardrobeEntry? entry)
     {
-        var revision = Interlocked.Increment(ref _sceneRevision);
-        SelectedName = entry.DisplayName;
+        OnPropertyChanged(nameof(InspectedItem));
+        OnPropertyChanged(nameof(SelectedName));
+        if (entry is null)
+        {
+            DetailsText = "Select a game item to inspect its metadata.";
+            SelectedDyeColors = [];
+            return;
+        }
         var def = entry.Definition;
         SelectedDyeColors = (def.DyeablePrimary || def.DyeableSecondary)
             ? DyeColors.Where(color => string.IsNullOrWhiteSpace(color.SecondaryDye)).Select(CreateSwatch).ToArray()
             : [];
-        DetailsText = $"Category       {entry.MainCategory} / {GetSubcategory(entry)}\nMesh           {entry.Mesh}\nGame icon key  {def.Icon}\nSeason         {def.Season}\nShader         {def.Shader}\nDiffuse        {def.DiffuseTexture}\nMask           {def.MaskTexture}\nAttributes     {def.AttributeTexture}\nPrimary dye    {YesNo(def.DyeablePrimary)}\nSecondary dye  {YesNo(def.DyeableSecondary)}\nBase HSV       {FormatHsv(def.BaseHsv)}\nDefault HSV 1  {FormatHsv(def.PrimaryDyeHsv)}\nDefault HSV 2  {FormatHsv(def.SecondaryDyeHsv)}\n\nGame item key: {def.Name}\n{entry.PreviewColorDetails}\n\nComplete game definition\n{JsonSerializer.Serialize(def, new JsonSerializerOptions { WriteIndented = true })}";
+        DetailsText = $"Category       {entry.MainCategory} / {GetSubcategory(entry)}\nMesh           {entry.Mesh}\nGame icon key  {def.Icon}\nSeason         {def.Season}\nShader         {def.Shader}\nDiffuse        {def.DiffuseTexture}\nMask           {def.MaskTexture}\nAttributes     {def.AttributeTexture}\nPrimary dye    {YesNo(def.DyeablePrimary)}\nSecondary dye  {YesNo(def.DyeableSecondary)}\nBase HSV       {FormatHsv(def.BaseHsv)}\nDefault HSV 1  {FormatHsv(def.PrimaryDyeHsv)}\nDefault HSV 2  {FormatHsv(def.SecondaryDyeHsv)}\n\n{entry.PreviewColorDetails}\n\nComplete game definition\n{JsonSerializer.Serialize(def, new JsonSerializerOptions { WriteIndented = true })}";
+    }
+
+    private void AppendMeshDetails(WardrobeEntry entry, MeshData data)
+    {
+        DetailsText += $"\n\nVertices   {data.Vertices.Count:N0}\nTriangles  {data.Indices.Count:N0}\nUVs        {data.Uv0.Count:N0}\nWeights    {data.BoneWeights.Count:N0}\nBones      {data.EmbeddedSkeleton?.Count ?? 0:N0}\n\n{Path.GetRelativePath(Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(entry.MeshPath)!)!, ".."), entry.MeshPath!)}";
+    }
+
+    private async Task LoadItemAsync(WardrobeEntry entry, bool showOnly = false)
+    {
+        var revision = Interlocked.Increment(ref _sceneRevision);
+        ShowDetails(entry);
         if (entry.MeshPath is null)
         {
             SceneParts = [];
@@ -554,7 +596,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         {
             var data = await Task.Run(() => TgcMeshReader.ReadMesh(entry.MeshPath));
             if (!ReferenceEquals(SelectedItem, entry) || revision != _sceneRevision) return;
-            DetailsText += $"\n\nVertices   {data.Vertices.Count:N0}\nTriangles  {data.Indices.Count:N0}\nUVs        {data.Uv0.Count:N0}\nWeights    {data.BoneWeights.Count:N0}\nBones      {data.EmbeddedSkeleton?.Count ?? 0:N0}\n\n{Path.GetRelativePath(Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(entry.MeshPath)!)!, ".."), entry.MeshPath)}";
+            AppendMeshDetails(entry, data);
             if (showOnly)
             {
                 SceneMode = "ITEM PREVIEW · STATIC";

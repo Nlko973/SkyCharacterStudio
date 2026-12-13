@@ -4,6 +4,25 @@
         xmlns:hx="http://helix-toolkit.org/wpf/SharpDX"
         Title="Sky Character Studio" Icon="pack://application:,,,/Assets/SkyCharacterStudio.ico" Width="1440" Height="900" MinWidth="1120" MinHeight="700"
         Background="{DynamicResource Canvas}" Foreground="{DynamicResource TextPrimary}">
+  <Window.Resources>
+    <Style x:Key="CopyIdButton" TargetType="Button">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="HorizontalAlignment" Value="Left"/>
+      <Setter Property="ToolTip" Value="{Binding DataContext.UiText[copy_id], RelativeSource={RelativeSource AncestorType=Window}}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border Background="Transparent"><ContentPresenter/></Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/></Trigger>
+        <Trigger Property="Tag" Value="{x:Null}"><Setter Property="IsEnabled" Value="False"/></Trigger>
+      </Style.Triggers>
+    </Style>
+  </Window.Resources>
   <Grid Margin="18">
     <Grid.RowDefinitions><RowDefinition Height="58"/><RowDefinition Height="14"/><RowDefinition Height="*"/><RowDefinition Height="38"/></Grid.RowDefinitions>
     <Border Grid.Row="0" Background="{DynamicResource Panel}" CornerRadius="14" Padding="18,0">
@@ -213,7 +232,9 @@
                               </Border>
                               <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap"/>
-                                <TextBlock Text="{Binding Id}" FontSize="10" Foreground="{DynamicResource TextMuted}" TextWrapping="Wrap"/>
+                                <Button Style="{StaticResource CopyIdButton}" Tag="{Binding Id}" Click="CopyId_Click">
+                                  <TextBlock Text="{Binding Id}" FontSize="10" TextWrapping="Wrap"/>
+                                </Button>
                               </StackPanel>
                             </DockPanel>
                             <TextBlock Text="{Binding Description}" FontSize="11" Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap" Margin="0,6,0,0">
@@ -454,7 +475,8 @@
             </StackPanel>
           </Border>
           <TextBlock Text="{Binding UiText[current_outfit]}" FontSize="10" Foreground="{DynamicResource TextMuted}"/>
-          <ListBox ItemsSource="{Binding EquippedItems}" MaxHeight="320" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextPrimary}" Margin="0,5,0,10" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+          <ListBox x:Name="EquippedList" ItemsSource="{Binding EquippedItems}" SelectedItem="{Binding SelectedEquippedItem, Mode=TwoWay}"
+                   MaxHeight="320" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextPrimary}" Margin="0,5,0,10" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListBox.ItemTemplate><DataTemplate><Border Background="#211F2A" BorderBrush="#34313E" BorderThickness="1" CornerRadius="9" Padding="7" Margin="0,3">
               <StackPanel>
               <Grid MinHeight="42">
@@ -504,7 +526,13 @@
           </ListBox>
           <Border Height="1" Background="#303444" Margin="0,0,0,12"/>
           <TextBlock Text="{Binding UiText[definition]}" FontSize="10" Foreground="{DynamicResource TextMuted}"/>
-          <TextBlock Text="{Binding SelectedName}" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,5,0,15"/>
+          <Button x:Name="CopyItemId" Style="{StaticResource CopyIdButton}" Margin="0,5,0,15"
+                  Tag="{Binding InspectedItem.Name}" Click="CopyId_Click" AutomationProperties.Name="{Binding UiText[copy_id]}">
+            <StackPanel>
+              <TextBlock Text="{Binding SelectedName}" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimary}"/>
+              <TextBlock Text="{Binding InspectedItem.Name}" FontSize="12" TextWrapping="Wrap" TextDecorations="Underline"/>
+            </StackPanel>
+          </Button>
           <Border Background="#211F2A" CornerRadius="7" Padding="8" Margin="0,0,0,12">
             <TextBlock Text="{Binding ShaderStatus}" FontSize="10" Foreground="{DynamicResource Accent}" TextWrapping="Wrap"/>
           </Border>

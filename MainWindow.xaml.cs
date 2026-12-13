@@ -614,6 +614,20 @@ public partial class MainWindow : Window
 
     private void StopVoice_Click(object sender, RoutedEventArgs e) => _viewModel.StopVoice();
 
+    private void CopyId_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string { Length: > 0 } id }) return;
+        try
+        {
+            Clipboard.SetText(id);
+            _viewModel.ReportIdCopy(id);
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            _viewModel.ReportIdCopy(null);
+        }
+    }
+
     private async void Spell_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button { DataContext: SpellTile tile }) await _viewModel.ToggleSpellAsync(tile.Id);
