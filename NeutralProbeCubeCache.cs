@@ -9,6 +9,10 @@ namespace SkyCharacterStudio;
 /// <summary>Provides a neutral fallback probe for standalone editor previews.</summary>
 internal static class NeutralProbeCubeCache
 {
+    private const byte Channel = 128;
+    // Avatar decodes the UNORM cube as RGB squared / alpha. All faces have alpha 1.
+    internal const float LinearLuminance = (Channel / 255f) * (Channel / 255f);
+
     private static readonly ConditionalWeakTable<SharpDX.Direct3D11.Device, ShaderResourceView> Cache = new();
 
     public static ShaderResourceView Get(SharpDX.Direct3D11.Device device) => Cache.GetValue(device, Create);
@@ -18,9 +22,9 @@ internal static class NeutralProbeCubeCache
         using var data = new DataStream(24, true, true);
         for (var face = 0; face < 6; face++)
         {
-            data.Write((byte)128);
-            data.Write((byte)128);
-            data.Write((byte)128);
+            data.Write(Channel);
+            data.Write(Channel);
+            data.Write(Channel);
             data.Write(byte.MaxValue);
         }
 

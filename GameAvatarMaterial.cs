@@ -51,6 +51,15 @@ internal sealed class GameAvatarMaterialCore : MaterialCore
             ? new Dictionary<string, Matrix4x4>(StringComparer.OrdinalIgnoreCase)
             : new Dictionary<string, Matrix4x4>(matrices, StringComparer.OrdinalIgnoreCase);
         _textures = textures ?? new Dictionary<string, TextureModel>();
+        MatchHairProbeLuminance();
+    }
+
+    private void MatchHairProbeLuminance()
+    {
+        // The direct viewport binds a constant grey cube. Match its decoded
+        // radiance to the preview ambient light used for diffuse hair shading.
+        if (_program.ShaderName == "AvatarHairClipped" && _values.TryGetValue("u_averageProbeColor", out var average))
+            _values["u_probeExposure"] = new Vector4(average.W / NeutralProbeCubeCache.LinearLuminance);
     }
 
     public override MaterialVariable CreateMaterialVariables(IEffectsManager manager, IRenderTechnique technique) =>
@@ -97,7 +106,10 @@ internal sealed class GameAvatarMaterialCore : MaterialCore
     public void UpdateValues(IReadOnlyDictionary<string, Vector4> values)
     {
         lock (_uniformSync)
+        {
             foreach (var pair in values) _values[pair.Key] = pair.Value;
+            if (values.ContainsKey("u_averageProbeColor")) MatchHairProbeLuminance();
+        }
     }
 }
 
