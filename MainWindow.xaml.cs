@@ -55,6 +55,7 @@ public partial class MainWindow : Window
     private double _pitch = 0.15;
     private double _distance = 5;
     private Point3D _target;
+    private double _normalCenterY;
     private readonly Dictionary<TranslateTransform, double> _scrollingTextures = [];
     private readonly Stopwatch _animationClock = Stopwatch.StartNew();
     private readonly System.Windows.Threading.DispatcherTimer _animationTimer = new() { Interval = TimeSpan.FromMilliseconds(33) };
@@ -601,6 +602,13 @@ public partial class MainWindow : Window
         if (sender is FrameworkElement { DataContext: WardrobeEntry item })
             await _viewModel.UnequipAsync(item);
     }
+
+    private async void Spell_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: SpellTile tile }) await _viewModel.ToggleSpellAsync(tile.Id);
+    }
+
+    private async void ClearSpells_Click(object sender, RoutedEventArgs e) => await _viewModel.ClearSpellsAsync();
 
     private async void ChibiMode_Click(object sender, RoutedEventArgs e)
     {
@@ -1179,8 +1187,8 @@ public partial class MainWindow : Window
 
     private void ShowMeshes(IReadOnlyList<OutfitPreviewPart> parts)
     {
-        var chibi = parts.Any(part => MainViewModel.IsChibiMask(part.Item));
-        var keepCamera = chibi != (_chibi is not null) && _texturedParts.Count > 0 &&
+        var size = _viewModel.PreviewSize(parts.Any(part => MainViewModel.IsChibiMask(part.Item)));
+        var keepCamera = size != (_chibi?.Profile ?? AvatarSize.Normal) && _texturedParts.Count > 0 &&
             _texturedParts.Select(entry => entry.Part.Item).Where(item => item.Definition.Type != "mask")
                 .ToHashSet().SetEquals(parts.Select(part => part.Item).Where(item => item.Definition.Type != "mask"));
         _scrollingTextures.Clear();
@@ -1190,7 +1198,7 @@ public partial class MainWindow : Window
         _animatedAvatars.Clear();
         var bodyBounds = ComputeBodyBounds(parts);
         var body = parts.FirstOrDefault(part => part.Item.Definition.Type.Equals("body", StringComparison.OrdinalIgnoreCase));
-        _chibi = chibi ? new ChibiPreview(body?.MeshData) : null;
+        _chibi = size != AvatarSize.Normal ? new ChibiPreview(body?.MeshData, size) : null;
         var backBone = GameAvatarPropAttachment.GetBindBackBone(body?.MeshData);
         var backLocal = backBone is not null
             ? GameAvatarPropAttachment.CreateBackLocal(parts.Select(part => part.DyeSource).Distinct())
@@ -1250,7 +1258,15 @@ public partial class MainWindow : Window
                 _animatedMeshes.Add(new AnimatedMeshBinding(data, mesh));
         }
         MeshVisual.Content = group;
-        Frame(allPositions);
+        if (!keepCamera)
+        {
+            Frame(allPositions);
+            _normalCenterY = _target.Y;
+        }
+        // Keep the original zoom and center taller spells over the same ground.
+        // Always start from the unscaled center so removing one spell cannot drift.
+        _target.Y = size.Scale > 1 ? (_normalCenterY + size.Height / 2) * size.Scale : _normalCenterY;
+        CameraChanged();
         RefreshAnimationAvailability();
         if (_activeAnimation is not null) RenderAnimationFrame((int)AnimationFrameSlider.Value);
     }

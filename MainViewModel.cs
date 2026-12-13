@@ -13,7 +13,7 @@ using SkyModel.Core.Resources;
 
 namespace SkyCharacterStudio;
 
-public sealed class MainViewModel : INotifyPropertyChanged
+public sealed partial class MainViewModel : INotifyPropertyChanged
 {
     public const string DefaultInstall = @"D:\Games\Steam\steamapps\common\Sky Children of the Light";
     // AvatarMesh adds these render parts from the native outfit pair table (build 26935361).
@@ -244,6 +244,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public IReadOnlyDictionary<string, string> UiText => _selectedLanguage == "Русский" ? RussianUiText : EnglishUiText;
     private static readonly IReadOnlyDictionary<string, string> EnglishUiText = new Dictionary<string, string>
     {
+        ["closet"] = "Outfits", ["spells"] = "Spells", ["active_spells"] = "Active", ["clear_spells"] = "Clear all",
+        ["spell_hint"] = "Preview sizes are approximate. Combine one height and one size spell.",
+        ["remove_spell"] = "Remove spell",
         ["language"] = "LANGUAGE", ["theme"] = "THEME", ["wardrobe"] = "WARDROBE CATALOG", ["scan"] = "Scan game files", ["search"] = "Search item, mesh, or season",
         ["view"] = "View selected item only", ["owned_add"] = "Add selected to My items", ["owned_remove"] = "Remove selected from My items",
         ["shoes_add"] = "Mark as outfit with shoes", ["shoes_remove"] = "Remove from Outfits with shoes",
@@ -272,6 +275,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
     };
     private static readonly IReadOnlyDictionary<string, string> RussianUiText = new Dictionary<string, string>
     {
+        ["closet"] = "Гардероб", ["spells"] = "Чары", ["active_spells"] = "Активные", ["clear_spells"] = "Снять все",
+        ["spell_hint"] = "Рост в предпросмотре примерный. Сочетайте Чиби с Крошкой, а Максимальный рост с Гигантом.",
+        ["remove_spell"] = "Снять чары",
         ["dye_help"] = "Выбор красок сохранится. Превью не меняет исходные цвета, пока не восстановлены маски окрашиваемых областей.",
         ["dye_primary"] = "\u041e\u0441\u043d\u043e\u0432\u043d\u043e\u0439 \u0446\u0432\u0435\u0442", ["dye_pattern"] = "\u0423\u0437\u043e\u0440", ["dye_variants"] = "\u0421\u043e\u0447\u0435\u0442\u0430\u043d\u0438\u044f \u0446\u0432\u0435\u0442\u043e\u0432",
         ["dye_reset"] = "Сбросить красители",
@@ -360,6 +366,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
             RefreshCategoryLabels();
             RefreshSubcategories(preserveSelection: true);
             OnPropertyChanged(nameof(UiText));
+            SpellMessage = "";
+            RefreshSpells();
             RefreshOwnedControls();
             try
             {
@@ -431,6 +439,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             var newMeshes = result.Meshes;
             var catalog = await Task.Run(() => GameCatalog.Load(result.InstallRoot, newMeshes));
             var maskPath = catalog.Items.FirstOrDefault(item => IsChibiMask(item) && item.MeshPath is not null)?.MeshPath;
+            var spells = await Task.Run(() => ReadSpells(result.InstallRoot, maskPath, catalog.Items));
             ChibiIcon = maskPath is null ? null : await Task.Run(() => GameIconLoader.Load(maskPath, "UiMenuBuffChibi"));
             OnPropertyChanged(nameof(ChibiIcon));
 
@@ -440,6 +449,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
             _allMeshes.AddRange(newMeshes);
             _allItems.Clear();
             _allItems.AddRange(catalog.Items);
+            _spells.Clear();
+            _spells.AddRange(spells);
+            _activeSpells.Clear();
+            SpellMessage = "";
+            RefreshSpells();
             WardrobeItems.Clear();
             EquippedItems.Clear();
             _equippedByType.Clear();
@@ -999,7 +1013,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private async Task BuildOutfitAsync()
     {
         var revision = Interlocked.Increment(ref _sceneRevision);
-        var equipped = _equippedByType.Values
+        var equipped = PreviewEquipment()
             .SelectMany(source => GetSlotParts(source).Select(item => (Item: item, DyeSource: source)))
             .Where(part => part.Item.MeshPath is not null).ToList();
         SceneMode = "OUTFIT PREVIEW · STATIC";

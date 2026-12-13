@@ -7,9 +7,7 @@ namespace SkyCharacterStudio;
 /// <summary>Apply a single size profile after assembling the rig and its attachments.</summary>
 internal sealed class ChibiPreview
 {
-    // NpcDefs.test_chibi. The height-to-rig mapping is a preview approximation.
-    private const double Scale = 0.8;
-    private const double Height = -2;
+    public AvatarSize Profile { get; }
     private const string Neck = "M_neckTop";
     private readonly double _neckHeight;
     private readonly double _heightRatio;
@@ -17,16 +15,18 @@ internal sealed class ChibiPreview
     private readonly Transform3DGroup _head = new();
     private readonly TranslateTransform3D _headAnchor = new();
 
-    public ChibiPreview(MeshData? body)
+    public ChibiPreview(MeshData? body, AvatarSize profile)
     {
+        Profile = profile;
+        var (scale, height) = profile;
         _neckHeight = SkyMeshPose.GetBindBone(body, Neck)?.Translation.Y ?? 0;
-        _heightRatio = _neckHeight > -Height ? 1 + Height / _neckHeight : 1;
-        _body = new ScaleTransform3D(Scale, Scale * _heightRatio, Scale);
+        _heightRatio = _neckHeight > Math.Max(0, -height) ? 1 + height / _neckHeight : 1;
+        _body = new ScaleTransform3D(scale, scale * _heightRatio, scale);
         // Keep head proportions. The head and torso meet at the same point
         // in both the bind pose and each animated pose.
         _headAnchor.OffsetY = _neckHeight * (_heightRatio - 1);
         _head.Children.Add(_headAnchor);
-        _head.Children.Add(new ScaleTransform3D(Scale, Scale, Scale));
+        _head.Children.Add(new ScaleTransform3D(scale, scale, scale));
     }
 
     public void UpdatePose(IReadOnlyDictionary<string, int> indices, Matrix4x4[] world)

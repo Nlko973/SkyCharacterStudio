@@ -22,7 +22,24 @@
     </Border>
     <Grid Grid.Row="2">
       <Grid.ColumnDefinitions><ColumnDefinition Width="300"/><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/><ColumnDefinition Width="14"/><ColumnDefinition Width="280"/></Grid.ColumnDefinitions>
-      <Border Grid.Column="0" Background="{DynamicResource Panel}" CornerRadius="14" Padding="16">
+      <Border Grid.Column="0" Background="{DynamicResource Panel}" CornerRadius="14" Padding="14">
+        <TabControl x:Name="CatalogTabs" Style="{StaticResource SettingsTabs}" Foreground="{DynamicResource TextPrimary}">
+          <TabControl.ItemContainerStyle>
+            <Style TargetType="TabItem" BasedOn="{StaticResource SettingsTabItem}">
+              <Setter Property="Width" Value="85"/>
+            </Style>
+          </TabControl.ItemContainerStyle>
+          <TabControl.Template>
+            <ControlTemplate TargetType="TabControl">
+              <DockPanel>
+                <Border DockPanel.Dock="Top" Background="{DynamicResource PanelRaised}" CornerRadius="12" Padding="4" Margin="0,0,0,13">
+                  <TabPanel IsItemsHost="True"/>
+                </Border>
+                <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"/>
+              </DockPanel>
+            </ControlTemplate>
+          </TabControl.Template>
+          <TabItem Header="{Binding UiText[closet]}">
         <DockPanel>
           <StackPanel DockPanel.Dock="Top">
             <TextBlock Text="{Binding UiText[wardrobe]}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="2,0,0,13"/>
@@ -68,6 +85,82 @@
             </Grid></DataTemplate></ListBox.ItemTemplate>
           </ListBox>
         </DockPanel>
+          </TabItem>
+          <TabItem x:Name="SpellTab" Header="{Binding UiText[spells]}">
+            <DockPanel x:Name="SpellPanel">
+              <StackPanel DockPanel.Dock="Top">
+                <DockPanel Margin="2,0,2,6">
+                  <Button x:Name="ClearSpells" DockPanel.Dock="Right" Content="{Binding UiText[clear_spells]}" Padding="9,5"
+                          IsEnabled="{Binding HasSpells}" Click="ClearSpells_Click"/>
+                  <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding UiText[active_spells]}" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding SpellCount}" Margin="9,0" FontWeight="Bold" Foreground="{DynamicResource Accent}"/>
+                  </StackPanel>
+                </DockPanel>
+                <ItemsControl x:Name="ActiveSpellList" ItemsSource="{Binding ActiveSpells}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Button Click="Spell_Click" ToolTip="{Binding DataContext.UiText[remove_spell], RelativeSource={RelativeSource AncestorType=Window}}"
+                              Padding="8,3" HorizontalContentAlignment="Stretch" Margin="1,2" AutomationProperties.Name="{Binding Title}">
+                        <DockPanel>
+                          <TextBlock DockPanel.Dock="Right" Text="×" FontSize="18" VerticalAlignment="Center" Margin="6,0,1,0"/>
+                          <Border Background="#312951" CornerRadius="6" Padding="1">
+                            <Image Source="{Binding Icon}" Width="24" Height="24"/>
+                          </Border>
+                          <TextBlock Text="{Binding Title}" Margin="8,0,0,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                        </DockPanel>
+                      </Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="{Binding SpellMessage}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource Accent}" Margin="2,4,0,0">
+                  <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
+                    <DataTrigger Binding="{Binding SpellMessage}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                  </Style.Triggers></Style></TextBlock.Style>
+                </TextBlock>
+              </StackPanel>
+              <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel>
+                  <TextBlock Text="{Binding UiText[spell_hint]}" FontSize="11" Foreground="{DynamicResource TextMuted}" Margin="2,6,6,0" TextWrapping="Wrap"/>
+                  <ItemsControl x:Name="SpellGroups" ItemsSource="{Binding SpellCatalog}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <StackPanel Margin="0,12,4,0">
+                          <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource TextMuted}" Margin="3,0,0,5"/>
+                          <ItemsControl ItemsSource="{Binding Entries}">
+                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="2"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate>
+                                <Button Click="Spell_Click" Padding="3,5" Margin="2" ToolTip="{Binding Title}" AutomationProperties.Name="{Binding Title}">
+                                  <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                      <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Active}" Value="True">
+                                          <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                          <Setter Property="BorderThickness" Value="2"/>
+                                        </DataTrigger>
+                                      </Style.Triggers>
+                                    </Style>
+                                  </Button.Style>
+                                  <StackPanel>
+                                    <Border Background="#302C47" HorizontalAlignment="Center" CornerRadius="18">
+                                      <Image Source="{Binding Icon}" Width="36" Height="36" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                    </Border>
+                                    <TextBlock Text="{Binding Title}" FontSize="11" TextAlignment="Center" TextWrapping="Wrap" Margin="1,3"/>
+                                  </StackPanel>
+                                </Button>
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                        </StackPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </ScrollViewer>
+            </DockPanel>
+          </TabItem>
+        </TabControl>
       </Border>
       <Border x:Name="SceneBorder" Grid.Column="2" Background="{DynamicResource Panel}" CornerRadius="14" ClipToBounds="True">
         <Grid x:Name="SceneLayer" Background="{DynamicResource Panel}">
