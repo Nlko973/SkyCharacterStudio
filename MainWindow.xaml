@@ -147,7 +147,7 @@
                   </Style>
                 </StackPanel.Style>
                 <TextBlock Text="{Binding UiText[wing_energy]}" FontSize="10"/>
-                <Slider x:Name="WingEnergySlider" Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.1"
+                <Slider x:Name="WingEnergySlider" Minimum="0" Maximum="1" Value="1" SmallChange="0.05" LargeChange="0.1"
                         AutomationProperties.Name="{Binding UiText[wing_energy]}" ValueChanged="WingEnergy_Changed"/>
               </StackPanel>
             </StackPanel>
