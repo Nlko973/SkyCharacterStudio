@@ -1297,6 +1297,12 @@ public partial class MainWindow : Window
     private Transform3D BuildPartTransform(OutfitPreviewPart part, IReadOnlyList<OutfitPreviewPart> parts, Rect3D? bodyBounds)
     {
         var definition = part.Item.Definition;
+        // A rigid scalp mesh is already positioned by M_hairCenter. Applying a
+        // lateral hairOffset in world space after skinning slides the fringe
+        // across the eyes while the hat and horns stay on the bone.
+        if (definition.Type == "hair" && definition.HairOffset is [not 0, 0, 0]
+            && IsBoundToHairCenter(part.MeshData))
+            definition = definition with { HairOffset = null };
         var bodyDefinition = parts.FirstOrDefault(candidate => candidate.Item.Definition.Type.Equals("body", StringComparison.OrdinalIgnoreCase))?.Item.Definition;
         var type = definition.Type;
         var isProp = type.Equals("prop", StringComparison.OrdinalIgnoreCase)
@@ -1335,6 +1341,13 @@ public partial class MainWindow : Window
         aligned.Children.Add(transform);
         aligned.Children.Add(new TranslateTransform3D(dx, dy, dz));
         return aligned;
+    }
+
+    private static bool IsBoundToHairCenter(MeshData mesh)
+    {
+        var index = mesh.EmbeddedSkeleton?.FindIndex(bone => bone.Name == "M_hairCenter") ?? -1;
+        return index >= 0 && mesh.Vertices.Count > 0 && mesh.BoneWeights.Count == mesh.Vertices.Count
+            && mesh.BoneWeights.All(row => row.Count == 1 && row[0].BoneIndex == index);
     }
 
     private static bool TryGetMaskFrontAt(IReadOnlyList<Point3D> vertices, IReadOnlyList<(int A, int B, int C)> triangles, double x, double y, out double frontZ)
