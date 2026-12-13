@@ -82,7 +82,36 @@
           </hx:Viewport3DX>
           <Border x:Name="SceneModeBadge" VerticalAlignment="Top" HorizontalAlignment="Left" Margin="16" Background="#CC191C27" CornerRadius="8" Padding="11,7"><TextBlock Text="{Binding SceneMode}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource TextMuted}"/></Border>
           <StackPanel x:Name="SceneActions" Orientation="Horizontal" VerticalAlignment="Top" HorizontalAlignment="Right" Margin="16">
-            <CheckBox x:Name="ChibiModeToggle" Content="{Binding UiText[chibi_mode]}" VerticalAlignment="Center" Margin="0,0,12,0" ToolTip="{Binding UiText[chibi_help]}" IsChecked="{Binding IsChibi, Mode=OneWay}" Click="ChibiMode_Click"/>
+            <CheckBox x:Name="ChibiModeToggle" Content="{Binding UiText[chibi_mode]}" Margin="0,0,8,0"
+                      AutomationProperties.Name="{Binding UiText[chibi_mode]}" ToolTip="{Binding UiText[chibi_help]}"
+                      IsChecked="{Binding IsChibi, Mode=OneWay}" Click="ChibiMode_Click" Cursor="Hand" Foreground="White">
+              <CheckBox.Template>
+                <ControlTemplate TargetType="CheckBox">
+                  <Border x:Name="Surface" Background="#222635" BorderBrush="#343849" BorderThickness="1" CornerRadius="9">
+                    <Grid>
+                      <Border x:Name="Highlight" Background="{DynamicResource Accent}" CornerRadius="8" Opacity="0"/>
+                      <Image x:Name="Symbol" Source="{Binding ChibiIcon}" Width="36" Height="36" Margin="4,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+                      <TextBlock x:Name="Label" Text="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}"
+                                 Margin="10,0" VerticalAlignment="Center" Visibility="Collapsed"/>
+                    </Grid>
+                  </Border>
+                  <ControlTemplate.Triggers>
+                    <DataTrigger Binding="{Binding ChibiIcon}" Value="{x:Null}">
+                      <Setter TargetName="Symbol" Property="Visibility" Value="Collapsed"/>
+                      <Setter TargetName="Label" Property="Visibility" Value="Visible"/>
+                    </DataTrigger>
+                    <Trigger Property="IsChecked" Value="True">
+                      <Setter TargetName="Highlight" Property="Opacity" Value="0.6"/>
+                      <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                    </Trigger>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+                    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="White"/></Trigger>
+                    <Trigger Property="IsPressed" Value="True"><Setter TargetName="Highlight" Property="Opacity" Value="0.8"/></Trigger>
+                    <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value="0.48"/></Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </CheckBox.Template>
+            </CheckBox>
             <Button Content="📷  Save photo" Click="SaveScenePhoto_Click" Padding="11,7"/>
           </StackPanel>
           <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">

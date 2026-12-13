@@ -131,6 +131,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public ObservableCollection<WardrobeEntry> WardrobeItems { get; } = [];
     public ObservableCollection<WardrobeEntry> EquippedItems { get; } = [];
     public bool IsChibi => IsChibiMask(_equippedByType.GetValueOrDefault("mask"));
+    public BitmapSource? ChibiIcon { get; private set; }
     public ObservableCollection<SavedOutfitEntry> SavedOutfits { get; } = [];
     public ObservableCollection<string> Categories { get; } = ["All"];
     public ObservableCollection<string> Subcategories { get; } = ["All"];
@@ -429,6 +430,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
             var result = await Task.Run(() => SkyInstallScanner.Scan(path));
             var newMeshes = result.Meshes;
             var catalog = await Task.Run(() => GameCatalog.Load(result.InstallRoot, newMeshes));
+            var maskPath = catalog.Items.FirstOrDefault(item => IsChibiMask(item) && item.MeshPath is not null)?.MeshPath;
+            ChibiIcon = maskPath is null ? null : await Task.Run(() => GameIconLoader.Load(maskPath, "UiMenuBuffChibi"));
+            OnPropertyChanged(nameof(ChibiIcon));
 
             // Only replace the active catalog after every source file has been read.
             // A failed rescan must not turn a working wardrobe into an empty one.
