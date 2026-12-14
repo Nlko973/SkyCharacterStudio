@@ -1240,6 +1240,17 @@ public partial class MainWindow : Window
             Transform3D transform = useBackBone
                 ? new MatrixTransform3D(ToWpfMatrix(GameAvatarPropAttachment.ToPreview(backLocal, backBone!.Value)))
                 : BuildPartTransform(part, parts, bodyBounds);
+            // Hair vertices are already in model space. Scaling them about the
+            // origin would also scale the distance from the feet to the head.
+            ScaleTransform3D? hairScale = null;
+            if (part.Item.Definition is { Type: "hair", HairScale: not null }
+                && transform is Transform3DGroup hairTransform
+                && hairTransform.Children.OfType<ScaleTransform3D>().FirstOrDefault() is { } scale
+                && SkyMeshPose.GetBindBone(data, "M_hairCenter") is { } hairBind)
+            {
+                hairScale = scale;
+                CenterHairScale(scale, hairBind.Translation);
+            }
             var mesh = new MeshGeometry3D();
             foreach (var (x, y, z) in data.Vertices)
             {
@@ -1281,7 +1292,7 @@ public partial class MainWindow : Window
             if (isProp && (useBackBone || HasItemAnimation(part.Item.Definition)))
                 _animatedProps.Add(new AnimatedPropBinding(data, part.Item.Definition, model, transform, useBackBone ? backLocal : null));
             if (data.EmbeddedSkeleton is { Count: > 0 } && data.BoneWeights.Count == mesh.Positions.Count)
-                _animatedMeshes.Add(new AnimatedMeshBinding(data, mesh));
+                _animatedMeshes.Add(new AnimatedMeshBinding(data, mesh, hairScale));
         }
         MeshVisual.Content = group;
         if (!keepCamera)
@@ -1448,6 +1459,8 @@ public partial class MainWindow : Window
 
         foreach (var binding in _animatedMeshes)
         {
+            if (binding.HairScale is { } scale && nameToIndex.TryGetValue("M_hairCenter", out var center))
+                CenterHairScale(scale, world[center].Translation);
             var positions = SkyMeshPose.SkinPositions(binding.Data, nameToIndex, world);
             binding.Geometry.Positions = positions;
             var normals = new Vector3DCollection(positions.Count);
@@ -1510,7 +1523,14 @@ public partial class MainWindow : Window
         matrix.M31, matrix.M32, matrix.M33, matrix.M34,
         matrix.M41, matrix.M42, matrix.M43, matrix.M44);
 
-    private sealed record AnimatedMeshBinding(MeshData Data, MeshGeometry3D Geometry);
+    private static void CenterHairScale(ScaleTransform3D scale, Vector3 center)
+    {
+        scale.CenterX = -center.X;
+        scale.CenterY = center.Y;
+        scale.CenterZ = -center.Z;
+    }
+
+    private sealed record AnimatedMeshBinding(MeshData Data, MeshGeometry3D Geometry, ScaleTransform3D? HairScale);
     private sealed record AnimatedPropBinding(MeshData Data, OutfitDefinition Definition, GeometryModel3D Model,
         Transform3D StowedTransform, Matrix4x4? BackLocal);
     private sealed record AnimatedAvatarBinding(MeshData Data, HelixToolkit.SharpDX.MeshGeometry3D Geometry,
