@@ -676,6 +676,29 @@ public partial class MainWindow : Window
 
     private void NextPage_Click(object sender, RoutedEventArgs e) => _viewModel.ChangePage(1);
 
+    private void WardrobeList_RequestBringIntoView(object sender, RequestBringIntoViewEventArgs e)
+    {
+        // A click can focus a clipped card. Keep it under the pointer,
+        // but allow keyboard navigation to reveal the new focused row.
+        if (InputManager.Current.MostRecentInputDevice is KeyboardDevice || e.TargetObject is not ListBoxItem card) return;
+        var top = card.TranslatePoint(new Point(), CatalogScroll).Y;
+        if (top < CatalogScroll.ViewportHeight && top + card.ActualHeight > 0) e.Handled = true;
+    }
+
+    private void Panel_MouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        // Route the wheel once, even over text fields, dye chips and closed
+        // selectors. A dropdown popup keeps its own scroll surface.
+        if (e.OriginalSource is Visual source && PresentationSource.FromVisual(source) != PresentationSource.FromVisual(this))
+            return;
+        var scroll = sender as ScrollViewer ?? CatalogScroll;
+        if (scroll.ScrollableHeight <= 0) return;
+        var lines = SystemParameters.WheelScrollLines;
+        var step = lines < 0 ? scroll.ViewportHeight : 16.0 * lines;
+        scroll.ScrollToVerticalOffset(scroll.VerticalOffset - e.Delta * step / 120.0);
+        e.Handled = true;
+    }
+
     private void ViewModel_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(MainViewModel.SelectedTheme)) ApplyTheme(_viewModel.SelectedTheme);

@@ -263,8 +263,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         ["default_body_unavailable"] = "The game’s Classic Short Pants mesh is required to equip shoes with this outfit.",
         ["saved_outfits"] = "SAVED LOOKS", ["save_outfit"] = "Save current look", ["wear_saved"] = "Wear selected look", ["load_saved"] = "Load look", ["delete_saved"] = "Delete look",
         ["current_outfit"] = "YOUR LOOK", ["definition"] = "GAME ITEM DEFINITION",
+        ["item_actions"] = "Collection and shoes", ["previous_page"] = "Previous page", ["next_page"] = "Next page",
         ["copy_id"] = "Copy ID", ["id_copied"] = "Copied ID", ["copy_failed"] = "Clipboard unavailable. Try again.",
-        ["dyes"] = "GAME DYE COLORS · OPTIONS", ["dye_help"] = "Each item dyes specific areas. Choices are saved; the preview keeps its original colors until those masks are decoded.",
+        ["dyes"] = "GAME DYE COLORS · OPTIONS", ["dye_help"] = "Select a swatch on the equipped item. Use Dye combinations for a second pigment.",
         ["dye_primary"] = "Primary color", ["dye_pattern"] = "Pattern", ["dye_variants"] = "Dye combinations",
         ["dye_reset"] = "Reset dyes",
         ["dye_primary_blend"] = "Primary blend", ["dye_pattern_blend"] = "Pattern blend",
@@ -288,7 +289,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         ["voices"] = "Голоса", ["listen"] = "Прослушать", ["stop_audio"] = "Стоп", ["current_call"] = "Текущий голос",
         ["voice_effect"] = "Действует чара голоса", ["voice_hint"] = "Нажмите на имя для выбора. Кнопка «Прослушать» перебирает игровые образцы.",
         ["voices_missing"] = "Голоса не найдены. Проверьте CollectibleDefs.json в выбранной папке Sky.",
-        ["dye_help"] = "Выбор красок сохранится. Превью не меняет исходные цвета, пока не восстановлены маски окрашиваемых областей.",
+        ["dye_help"] = "Нажмите на цвет у надетого предмета. Второй пигмент можно добавить в разделе «Сочетания цветов».",
         ["dye_primary"] = "\u041e\u0441\u043d\u043e\u0432\u043d\u043e\u0439 \u0446\u0432\u0435\u0442", ["dye_pattern"] = "\u0423\u0437\u043e\u0440", ["dye_variants"] = "\u0421\u043e\u0447\u0435\u0442\u0430\u043d\u0438\u044f \u0446\u0432\u0435\u0442\u043e\u0432",
         ["dye_reset"] = "Сбросить красители",
         ["dye_primary_blend"] = "\u0421\u043c\u0435\u0448\u0435\u043d\u0438\u0435 \u043e\u0441\u043d\u043e\u0432\u043d\u043e\u0433\u043e", ["dye_pattern_blend"] = "\u0421\u043c\u0435\u0448\u0435\u043d\u0438\u0435 \u0443\u0437\u043e\u0440\u0430",
@@ -309,6 +310,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         ["default_body_unavailable"] = "Чтобы надеть обувь с этим костюмом, нужен игровой меш базовых коротких штанов.",
         ["saved_outfits"] = "СОХРАНЁННЫЕ ОБРАЗЫ", ["save_outfit"] = "Сохранить текущий образ", ["wear_saved"] = "Надеть выбранный образ", ["load_saved"] = "Загрузить образ", ["delete_saved"] = "Удалить образ",
         ["current_outfit"] = "ВАШ ОБРАЗ", ["definition"] = "ДАННЫЕ ИГРОВОГО ПРЕДМЕТА",
+        ["item_actions"] = "Коллекция и обувь", ["previous_page"] = "Предыдущая страница", ["next_page"] = "Следующая страница",
         ["copy_id"] = "Скопировать ID", ["id_copied"] = "ID скопирован", ["copy_failed"] = "Буфер обмена недоступен. Попробуйте ещё раз.",
         ["dyes"] = "ЦВЕТА ИГРЫ · ВАРИАНТЫ",
         ["orbit"] = "Перетаскивание — вращение · Колесо — масштаб", ["readonly"] = "ФАЙЛЫ ИГРЫ · ТОЛЬКО ЧТЕНИЕ",
@@ -1166,7 +1168,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         var visibleItems = _filteredItems.Skip(_pageIndex * PageSize).Take(PageSize).ToArray();
         foreach (var entry in visibleItems) WardrobeItems.Add(entry);
         var total = _allItems.Count(item => item.IsNpc == IsNpcCatalog);
-        CatalogSummary = _allItems.Count == 0 ? "Choose a game folder to begin" : $"{_filteredItems.Count:N0} matches of {total:N0} · page {PageIndicator}";
+        CatalogSummary = Russian
+            ? $"{_filteredItems.Count:N0} из {total:N0} · стр. {PageIndicator}"
+            : $"{_filteredItems.Count:N0} of {total:N0} · page {PageIndicator}";
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PageIndicator)));
         _ = LoadPageThumbnailsAsync(visibleItems, Interlocked.Increment(ref _thumbnailRevision));
     }
@@ -1213,7 +1217,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         var values = new[] { "All", "Favorites", "Pants", "Masks", "Hair", "Capes", "Items" };
         if (Categories.Count == values.Length)
         {
-            for (var index = 0; index < values.Length; index++) Categories[index] = LocalizeOption(values[index]);
+            for (var index = 0; index < values.Length; index++)
+            {
+                var label = LocalizeOption(values[index]);
+                if (Categories[index] != label) Categories[index] = label;
+            }
         }
         else
         {

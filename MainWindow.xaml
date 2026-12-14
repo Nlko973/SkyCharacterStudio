@@ -22,6 +22,45 @@
         <Trigger Property="Tag" Value="{x:Null}"><Setter Property="IsEnabled" Value="False"/></Trigger>
       </Style.Triggers>
     </Style>
+    <ControlTemplate x:Key="InlineList" TargetType="ListBox">
+      <ItemsPresenter/>
+    </ControlTemplate>
+    <Style x:Key="DyePalette" TargetType="ListBox">
+      <Setter Property="Template" Value="{StaticResource InlineList}"/>
+      <Setter Property="Margin" Value="1,2,1,6"/>
+      <Setter Property="ItemsPanel">
+        <Setter.Value><ItemsPanelTemplate><UniformGrid Rows="2"/></ItemsPanelTemplate></Setter.Value>
+      </Setter>
+      <Setter Property="ItemContainerStyle">
+        <Setter.Value>
+          <Style TargetType="ListBoxItem">
+            <Setter Property="Height" Value="29"/>
+            <Setter Property="ToolTip" Value="{Binding Label}"/>
+            <Setter Property="AutomationProperties.Name" Value="{Binding Label}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+              <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                  <Grid Background="Transparent">
+                    <Border x:Name="Ring" Width="27" Height="27" CornerRadius="14" BorderBrush="Transparent" BorderThickness="2">
+                      <Grid>
+                        <Ellipse Width="19" Height="19" Fill="{Binding Brush}" Stroke="#8790A0" StrokeThickness="0.7"/>
+                        <TextBlock Text="∅" FontSize="13" Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" Visibility="{Binding IsNone, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                      </Grid>
+                    </Border>
+                  </Grid>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource TextMuted}"/></Trigger>
+                    <Trigger Property="IsSelected" Value="True"><Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </Setter.Value>
+            </Setter>
+          </Style>
+        </Setter.Value>
+      </Setter>
+    </Style>
   </Window.Resources>
   <Grid Margin="18">
     <Grid.RowDefinitions><RowDefinition Height="58"/><RowDefinition Height="14"/><RowDefinition Height="*"/><RowDefinition Height="38"/></Grid.RowDefinitions>
@@ -59,7 +98,7 @@
             </ControlTemplate>
           </TabControl.Template>
           <TabItem Header="{Binding UiText[closet]}">
-        <DockPanel>
+        <DockPanel x:Name="WardrobePage" PreviewMouseWheel="Panel_MouseWheel">
           <StackPanel DockPanel.Dock="Top">
             <TabControl x:Name="WardrobeTabs" Margin="0,0,0,8">
               <TabControl.Template>
@@ -83,18 +122,22 @@
             <ComboBox ItemsSource="{Binding Seasons}" SelectedItem="{Binding SelectedSeason, Mode=TwoWay}" Margin="0,6,0,0" Padding="9,7" Background="{DynamicResource PanelRaised}" Foreground="{DynamicResource TextPrimary}" BorderThickness="0" ToolTip="Filter items by season">
               <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" Foreground="{DynamicResource TextPrimary}"/></DataTemplate></ComboBox.ItemTemplate>
             </ComboBox>
-            <Button Content="{Binding UiText[view]}" Click="ViewSelected_Click" IsEnabled="{Binding CanViewSelected}" Margin="0,10,0,0" HorizontalContentAlignment="Center"/>
-            <Button Content="{Binding OwnedButtonText}" Click="ToggleOwned_Click" Margin="0,7,0,0" HorizontalContentAlignment="Center"/>
-            <Button Content="{Binding FavoriteButtonText}" Click="ToggleFavorite_Click" Margin="0,7,0,0" HorizontalContentAlignment="Center"/>
-            <Button Content="{Binding BuiltInShoesButtonText}" Click="TagBuiltInShoes_Click" IsEnabled="{Binding CanMarkBuiltInShoes}" Margin="0,7,0,0" HorizontalContentAlignment="Center"/>
-            <TextBlock Text="{Binding CatalogSummary}" Foreground="{DynamicResource TextMuted}" FontSize="11" Margin="3,10,0,10"/>
-            <DockPanel Margin="0,0,0,8">
-              <Button Content="‹ Previous" Click="PreviousPage_Click" Padding="8,5" DockPanel.Dock="Left"/>
-              <Button Content="Next ›" Click="NextPage_Click" Padding="8,5" DockPanel.Dock="Right"/>
-              <TextBlock Text="{Binding PageIndicator}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource TextMuted}"/>
+            <Button Content="{Binding UiText[view]}" Click="ViewSelected_Click" IsEnabled="{Binding CanViewSelected}" Padding="6,4" Margin="0,4,0,0" HorizontalContentAlignment="Center"/>
+            <Expander Header="{Binding UiText[item_actions]}" FontSize="11" Foreground="{DynamicResource TextMuted}" Margin="1,5,0,0">
+              <StackPanel>
+                <Button Content="{Binding OwnedButtonText}" Click="ToggleOwned_Click" Padding="6,4" Margin="0,4,0,0" HorizontalContentAlignment="Center"/>
+                <Button Content="{Binding FavoriteButtonText}" Click="ToggleFavorite_Click" Padding="6,4" Margin="0,4,0,0" HorizontalContentAlignment="Center"/>
+                <Button Content="{Binding BuiltInShoesButtonText}" Click="TagBuiltInShoes_Click" IsEnabled="{Binding CanMarkBuiltInShoes}" Padding="6,4" Margin="0,4,0,0" HorizontalContentAlignment="Center"/>
+              </StackPanel>
+            </Expander>
+            <DockPanel Margin="0,6,0,6">
+              <Button Content="‹" Click="PreviousPage_Click" Width="32" Padding="5,2" DockPanel.Dock="Left" ToolTip="{Binding UiText[previous_page]}" AutomationProperties.Name="{Binding UiText[previous_page]}"/>
+              <Button Content="›" Click="NextPage_Click" Width="32" Padding="5,2" DockPanel.Dock="Right" ToolTip="{Binding UiText[next_page]}" AutomationProperties.Name="{Binding UiText[next_page]}"/>
+              <TextBlock Text="{Binding CatalogSummary}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource TextMuted}" FontSize="11"/>
             </DockPanel>
           </StackPanel>
-          <ListBox x:Name="WardrobeList" ItemsSource="{Binding WardrobeItems}" SelectedItem="{Binding SelectedItem, Mode=TwoWay}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextPrimary}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+          <ScrollViewer x:Name="CatalogScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False" Background="Transparent">
+          <ListBox x:Name="WardrobeList" RequestBringIntoView="WardrobeList_RequestBringIntoView" Template="{StaticResource InlineList}" ItemsSource="{Binding WardrobeItems}" SelectedItem="{Binding SelectedItem, Mode=TwoWay}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextPrimary}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel IsItemsHost="True"/></ItemsPanelTemplate></ListBox.ItemsPanel>
             <ListBox.ItemContainerStyle>
               <Style TargetType="ListBoxItem">
@@ -114,6 +157,7 @@
               <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Background="#262332" BorderBrush="{DynamicResource Accent}" BorderThickness="1" CornerRadius="7" Padding="3,0" ToolTip="Dyeable in Sky" Visibility="{Binding IsDyeable, Converter={StaticResource BooleanToVisibilityConverter}}"><TextBlock Text="✦" Foreground="{DynamicResource Accent}" FontSize="8" FontWeight="Bold"/></Border>
             </Grid></DataTemplate></ListBox.ItemTemplate>
           </ListBox>
+          </ScrollViewer>
         </DockPanel>
           </TabItem>
           <TabItem x:Name="SpellTab" Header="{Binding UiText[spells]}">
@@ -383,7 +427,8 @@
         </Grid>
       </Border>
       <Border Grid.Column="4" Background="{DynamicResource Panel}" CornerRadius="14" Padding="17">
-        <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <ScrollViewer x:Name="InspectorScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                      PreviewMouseWheel="Panel_MouseWheel" Background="Transparent">
         <StackPanel>
           <TextBlock Text="{Binding UiText[inspector]}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,17"/>
           <TextBlock Text="{Binding UiText[collection]}" FontSize="10" Foreground="{DynamicResource TextMuted}"/>
@@ -393,8 +438,7 @@
           <TextBlock Text="{Binding UiText[saved_outfits]}" FontSize="10" Foreground="{DynamicResource TextMuted}"/>
           <TextBox Text="{Binding OutfitName, UpdateSourceTrigger=PropertyChanged}" Margin="0,5,0,6"/>
           <Button Content="{Binding UiText[save_outfit]}" Click="SaveOutfit_Click" HorizontalContentAlignment="Center"/>
-          <ScrollViewer Height="238" VerticalScrollBarVisibility="Auto" Margin="0,4,0,10">
-            <ItemsControl ItemsSource="{Binding SavedOutfits}">
+          <ItemsControl x:Name="SavedLooks" ItemsSource="{Binding SavedOutfits}" Margin="0,4,0,10">
               <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate><DataTemplate>
                 <Border Width="112" Height="112" Background="{DynamicResource PanelRaised}" BorderBrush="#40475A" BorderThickness="1" CornerRadius="10" Padding="5" Margin="2">
@@ -410,8 +454,7 @@
                   </Grid>
                 </Border>
               </DataTemplate></ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </ScrollViewer>
+          </ItemsControl>
           <Border Background="{DynamicResource PanelRaised}" CornerRadius="10" Padding="11" Margin="0,0,0,12">
             <StackPanel>
               <TextBlock Text="LIGHTING STUDIO" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Accent}" Margin="0,0,0,8"/>
@@ -486,8 +529,8 @@
             </StackPanel>
           </Border>
           <TextBlock Text="{Binding UiText[current_outfit]}" FontSize="10" Foreground="{DynamicResource TextMuted}"/>
-          <ListBox x:Name="EquippedList" ItemsSource="{Binding EquippedItems}" SelectedItem="{Binding SelectedEquippedItem, Mode=TwoWay}"
-                   MaxHeight="320" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextPrimary}" Margin="0,5,0,10" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+          <ListBox x:Name="EquippedList" HorizontalContentAlignment="Stretch" ItemsSource="{Binding EquippedItems}" SelectedItem="{Binding SelectedEquippedItem, Mode=TwoWay}"
+                   Template="{StaticResource InlineList}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextPrimary}" Margin="0,5,0,10" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListBox.ItemTemplate><DataTemplate><Border Background="#211F2A" BorderBrush="#34313E" BorderThickness="1" CornerRadius="9" Padding="7" Margin="0,3">
               <StackPanel>
               <Grid MinHeight="42">
@@ -503,34 +546,34 @@
               </Grid>
               <StackPanel Margin="0,5,0,0">
                 <StackPanel.Style><Style TargetType="StackPanel"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding IsDyeable}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></StackPanel.Style>
-                <TextBlock Text="{Binding DataContext.UiText[dye_primary], RelativeSource={RelativeSource AncestorType=Window}}" FontSize="10" Foreground="{DynamicResource TextMuted}" Margin="46,0,0,1">
-                  <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding HasPrimaryDye}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
-                </TextBlock>
-                <ListBox ItemsSource="{Binding PrimaryDyeChoices}" SelectedItem="{Binding SelectedPrimaryMainDye, Mode=TwoWay}" Margin="43,0,0,1" Height="24" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ToolTip="Primary color">
-                  <ListBox.Style><Style TargetType="ListBox"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding HasPrimaryDye}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></ListBox.Style>
-                  <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel Orientation="Horizontal"/></ItemsPanelTemplate></ListBox.ItemsPanel>
-                  <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="Width" Value="22"/><Setter Property="Height" Value="22"/><Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0,0,1,0"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><Border x:Name="Ring" Width="21" Height="21" CornerRadius="11" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" Padding="1"><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property="IsSelected" Value="True"><Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="Ring" Property="BorderThickness" Value="2"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style></ListBox.ItemContainerStyle>
-                  <ListBox.ItemTemplate><DataTemplate><Grid ToolTip="{Binding Label}"><Ellipse Width="16" Height="16" Fill="{Binding Brush}" Stroke="#8790A0" StrokeThickness="0.7"/><TextBlock Text="∅" FontSize="11" Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding IsNone, Converter={StaticResource BooleanToVisibilityConverter}}"/></Grid></DataTemplate></ListBox.ItemTemplate>
-                </ListBox>
-                <TextBlock Text="{Binding DataContext.UiText[dye_pattern], RelativeSource={RelativeSource AncestorType=Window}}" FontSize="10" Foreground="{DynamicResource TextMuted}" Margin="46,2,0,1">
-                  <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding HasSecondaryDye}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
-                </TextBlock>
-                <ListBox ItemsSource="{Binding SecondaryDyeChoices}" SelectedItem="{Binding SelectedSecondaryMainDye, Mode=TwoWay}" Margin="43,0,0,1" Height="24" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ToolTip="Pattern color">
-                  <ListBox.Style><Style TargetType="ListBox"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding HasSecondaryDye}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></ListBox.Style>
-                  <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel Orientation="Horizontal"/></ItemsPanelTemplate></ListBox.ItemsPanel>
-                  <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="Width" Value="22"/><Setter Property="Height" Value="22"/><Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0,0,1,0"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><Border x:Name="Ring" Width="21" Height="21" CornerRadius="11" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" Padding="1"><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property="IsSelected" Value="True"><Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="Ring" Property="BorderThickness" Value="2"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style></ListBox.ItemContainerStyle>
-                  <ListBox.ItemTemplate><DataTemplate><Grid ToolTip="{Binding Label}"><Ellipse Width="16" Height="16" Fill="{Binding Brush}" Stroke="#8790A0" StrokeThickness="0.7"/><TextBlock Text="∅" FontSize="11" Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding IsNone, Converter={StaticResource BooleanToVisibilityConverter}}"/></Grid></DataTemplate></ListBox.ItemTemplate>
-                </ListBox>
-                <Expander Header="{Binding DataContext.UiText[dye_variants], RelativeSource={RelativeSource AncestorType=Window}}" Margin="46,1,0,0" FontSize="9" Foreground="{DynamicResource TextMuted}">
+                <StackPanel Visibility="{Binding HasPrimaryDye, Converter={StaticResource BooleanToVisibilityConverter}}">
+                  <TextBlock Text="{Binding DataContext.UiText[dye_primary], RelativeSource={RelativeSource AncestorType=Window}}"
+                             FontSize="11" Foreground="{DynamicResource TextMuted}" Margin="5,2,0,2"/>
+                  <ListBox x:Name="PrimaryPalette" Style="{StaticResource DyePalette}" ItemsSource="{Binding PrimaryDyeChoices}"
+                           SelectedItem="{Binding SelectedPrimaryMainDye, Mode=TwoWay}"/>
+                </StackPanel>
+                <StackPanel Visibility="{Binding HasSecondaryDye, Converter={StaticResource BooleanToVisibilityConverter}}">
+                  <TextBlock Text="{Binding DataContext.UiText[dye_pattern], RelativeSource={RelativeSource AncestorType=Window}}"
+                             FontSize="11" Foreground="{DynamicResource TextMuted}" Margin="5,2,0,2"/>
+                  <ListBox x:Name="SecondaryPalette" Style="{StaticResource DyePalette}" ItemsSource="{Binding SecondaryDyeChoices}"
+                           SelectedItem="{Binding SelectedSecondaryMainDye, Mode=TwoWay}"/>
+                </StackPanel>
+                <Expander Header="{Binding DataContext.UiText[dye_variants], RelativeSource={RelativeSource AncestorType=Window}}" Margin="5,1,0,0" FontSize="9" Foreground="{DynamicResource TextMuted}">
                   <StackPanel Margin="0,2,0,0">
-                    <TextBlock Text="{Binding DataContext.UiText[dye_primary_blend], RelativeSource={RelativeSource AncestorType=Window}}" FontSize="9" Foreground="{DynamicResource TextMuted}"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding HasPrimaryDye}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
-                    <ComboBox ItemsSource="{Binding PrimaryDyeChoices}" SelectedItem="{Binding SelectedPrimaryBlendDye, Mode=TwoWay}" Height="24" Margin="0,1,0,3"><ComboBox.Style><Style TargetType="ComboBox"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding HasPrimaryDye}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></ComboBox.Style><ComboBox.ItemTemplate><DataTemplate><DockPanel><Border Width="12" Height="12" CornerRadius="6" Background="{Binding Brush}" BorderBrush="#778090" BorderThickness="1" Margin="0,0,7,0"/><TextBlock Text="{Binding Label}"/></DockPanel></DataTemplate></ComboBox.ItemTemplate></ComboBox>
-                    <TextBlock Text="{Binding DataContext.UiText[dye_pattern_blend], RelativeSource={RelativeSource AncestorType=Window}}" FontSize="9" Foreground="{DynamicResource TextMuted}"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding HasSecondaryDye}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
-                    <ComboBox ItemsSource="{Binding SecondaryDyeChoices}" SelectedItem="{Binding SelectedSecondaryBlendDye, Mode=TwoWay}" Height="24" Margin="0,1,0,0"><ComboBox.Style><Style TargetType="ComboBox"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding HasSecondaryDye}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></ComboBox.Style><ComboBox.ItemTemplate><DataTemplate><DockPanel><Border Width="12" Height="12" CornerRadius="6" Background="{Binding Brush}" BorderBrush="#778090" BorderThickness="1" Margin="0,0,7,0"/><TextBlock Text="{Binding Label}"/></DockPanel></DataTemplate></ComboBox.ItemTemplate></ComboBox>
+                    <StackPanel Visibility="{Binding HasPrimaryDye, Converter={StaticResource BooleanToVisibilityConverter}}">
+                      <TextBlock Text="{Binding DataContext.UiText[dye_primary_blend], RelativeSource={RelativeSource AncestorType=Window}}" Foreground="{DynamicResource TextMuted}" FontSize="11"/>
+                      <ListBox x:Name="PrimaryBlendPalette" Style="{StaticResource DyePalette}" ItemsSource="{Binding PrimaryDyeChoices}"
+                               SelectedItem="{Binding SelectedPrimaryBlendDye, Mode=TwoWay}"/>
+                    </StackPanel>
+                    <StackPanel Visibility="{Binding HasSecondaryDye, Converter={StaticResource BooleanToVisibilityConverter}}">
+                      <TextBlock Text="{Binding DataContext.UiText[dye_pattern_blend], RelativeSource={RelativeSource AncestorType=Window}}" Foreground="{DynamicResource TextMuted}" FontSize="11"/>
+                      <ListBox x:Name="SecondaryBlendPalette" Style="{StaticResource DyePalette}" ItemsSource="{Binding SecondaryDyeChoices}"
+                               SelectedItem="{Binding SelectedSecondaryBlendDye, Mode=TwoWay}"/>
+                    </StackPanel>
                   </StackPanel>
                 </Expander>
                 <Button Content="{Binding DataContext.UiText[dye_reset], RelativeSource={RelativeSource AncestorType=Window}}"
-                        Click="ResetDyes_Click" HorizontalAlignment="Left" Margin="46,4,0,0" Padding="5,2" FontSize="10"/>
+                        Click="ResetDyes_Click" HorizontalAlignment="Left" Margin="5,4,0,0" Padding="5,2" FontSize="10"/>
               </StackPanel>
               </StackPanel>
             </Border></DataTemplate></ListBox.ItemTemplate>

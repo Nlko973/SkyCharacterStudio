@@ -67,7 +67,7 @@
               <Track x:Name="PART_Track" IsDirectionReversed="True" Focusable="False">
                 <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.LineUpCommand" Opacity="0" IsTabStop="False" /></Track.DecreaseRepeatButton>
                 <Track.Thumb>
-                  <Thumb MinHeight="28" Background="#665B77" IsTabStop="False">
+                  <Thumb Background="#665B77" IsTabStop="False">
                     <Thumb.Template><ControlTemplate TargetType="Thumb"><Border x:Name="ThumbFace" Background="{TemplateBinding Background}" CornerRadius="5" Margin="2,1"/><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ThumbFace" Property="Background" Value="{DynamicResource Accent}"/></Trigger><Trigger Property="IsDragging" Value="True"><Setter TargetName="ThumbFace" Property="Background" Value="{DynamicResource Accent}"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Thumb.Template>
                   </Thumb>
                 </Track.Thumb>
