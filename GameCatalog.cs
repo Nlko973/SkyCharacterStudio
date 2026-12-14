@@ -228,6 +228,14 @@ public sealed class WardrobeEntry(OutfitDefinition definition, string? meshPath,
     }
     public string Name => Definition.Name;
     public string Mesh => Definition.Mesh;
+    // Several NPC definitions also advertise inCloset and isSkyKid. Their
+    // resource families are more specific than either of those flags.
+    public bool IsNpc { get; } = IsNpcResource(definition.Name) || IsNpcResource(definition.Mesh);
+
+    private static bool IsNpcResource(string key) =>
+        key.StartsWith("CharSkyNPC_", StringComparison.OrdinalIgnoreCase)
+        || key.StartsWith("NPC_", StringComparison.OrdinalIgnoreCase)
+        || key.EndsWith("_NPC", StringComparison.OrdinalIgnoreCase);
     public bool HasPrimaryDye => Definition.DyeablePrimary;
     public bool HasSecondaryDye => Definition.DyeableSecondary;
     public bool IsDyeable => HasPrimaryDye || HasSecondaryDye;

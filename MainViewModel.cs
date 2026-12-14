@@ -29,6 +29,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private readonly List<WardrobeEntry> _allItems = [];
     private List<WardrobeEntry> _filteredItems = [];
     private string _searchText = string.Empty;
+    private bool _isNpcCatalog;
     private string _selectedCategory = "All";
     private string _selectedSubcategory = "All";
     private string _selectedSeason = "All";
@@ -251,7 +252,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         ["voices"] = "Voices", ["listen"] = "Listen", ["stop_audio"] = "Stop", ["current_call"] = "Active voice",
         ["voice_effect"] = "A spell overrides your selection", ["voice_hint"] = "Select a name to set your voice. Listen cycles through the original samples.",
         ["voices_missing"] = "No voices found. Check CollectibleDefs.json in the selected Sky installation.",
-        ["language"] = "LANGUAGE", ["theme"] = "THEME", ["wardrobe"] = "WARDROBE CATALOG", ["scan"] = "Scan game files", ["search"] = "Search item, mesh, or season",
+        ["language"] = "LANGUAGE", ["theme"] = "THEME", ["wardrobe"] = "Items", ["scan"] = "Scan game files", ["search"] = "Search item, mesh, or season",
         ["view"] = "View selected item only", ["owned_add"] = "Add selected to My items", ["owned_remove"] = "Remove selected from My items",
         ["shoes_add"] = "Mark as outfit with shoes", ["shoes_remove"] = "Remove from Outfits with shoes",
         ["favorite_add"] = "Add selected to favorites", ["favorite_remove"] = "Remove selected from favorites",
@@ -297,7 +298,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         ["animation_category"] = "Категория клипов", ["animation_all"] = "Все клипы", ["animation_player"] = "Коллекционные действия", ["animation_other"] = "Другие анимации и позы",
         ["animation_search"] = "\u041f\u043e\u0438\u0441\u043a \u044d\u043c\u043e\u0446\u0438\u0438, \u0430\u043d\u0438\u043c\u0430\u0446\u0438\u0438 \u0438\u043b\u0438 \u043f\u043e\u0437\u044b", ["static_poses"] = "\u0421\u0422\u0410\u0422\u0418\u0427\u041d\u042b\u0415 \u041f\u041e\u0417\u044b", ["pose_stand"] = "\u0421\u0442\u043e\u044f\u0442\u044c", ["pose_sit"] = "\u0421\u0438\u0434\u0435\u0442\u044c", ["pose_squat"] = "\u0421\u0438\u0434\u0435\u0442\u044c 2", ["pose_lie"] = "\u041b\u0435\u0436\u0430\u0442\u044c",
         ["chibi_mode"] = "Чиби", ["chibi_help"] = "Примерить чиби. При выключении вернутся прежний рост и маска. Пропорции в редакторе приблизительные.",
-        ["language"] = "ЯЗЫК", ["theme"] = "ТЕМА", ["wardrobe"] = "КАТАЛОГ ГАРДЕРОБА", ["scan"] = "Сканировать файлы игры", ["search"] = "Поиск предмета, модели или сезона",
+        ["language"] = "ЯЗЫК", ["theme"] = "ТЕМА", ["wardrobe"] = "Предметы", ["scan"] = "Сканировать файлы игры", ["search"] = "Поиск предмета, модели или сезона",
         ["view"] = "Показать только выбранный предмет", ["owned_add"] = "Добавить в «Мои предметы»", ["owned_remove"] = "Убрать из «Моих предметов»",
         ["shoes_add"] = "Отметить как костюм с обувью", ["shoes_remove"] = "Убрать из костюмов с обувью",
         ["favorite_add"] = "Добавить в избранное", ["favorite_remove"] = "Убрать из избранного",
@@ -363,6 +364,24 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public Visibility SubcategoryVisibility => _selectedCategory is "Capes" or "Favorites" ? Visibility.Collapsed : Visibility.Visible;
     public IReadOnlyList<DyeColorSwatch> SelectedDyeColors { get => _selectedDyeColors; private set => Set(ref _selectedDyeColors, value); }
     public string PageIndicator => _filteredItems.Count == 0 ? "0 / 0" : $"{_pageIndex + 1} / {(_filteredItems.Count + PageSize - 1) / PageSize}";
+
+    public bool IsNpcCatalog
+    {
+        get => _isNpcCatalog;
+        set
+        {
+            if (!Set(ref _isNpcCatalog, value)) return;
+            _searchText = "";
+            _selectedCategory = _selectedSubcategory = _selectedSeason = "All";
+            OnPropertyChanged(nameof(SearchText));
+            OnPropertyChanged(nameof(SelectedCategory));
+            OnPropertyChanged(nameof(SelectedSeason));
+            OnPropertyChanged(nameof(SubcategoryVisibility));
+            RefreshSubcategories();
+            OnPropertyChanged(nameof(SelectedSubcategory));
+            ApplyFilter();
+        }
+    }
 
     public string SearchText
     {
@@ -520,10 +539,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                 .ToArray();
             foreach (var item in _allItems)
                 item.ConfigureDyes(choices, choices, DyeColors);
-            Categories.Clear();
-            Categories.Add("All");
-            Seasons.Clear();
-            Seasons.Add("All");
+            // Keep the selected "All" entry alive while refreshing filter options.
+            while (Seasons.Count > 1) Seasons.RemoveAt(Seasons.Count - 1);
             foreach (var season in _allItems.Select(item => item.Definition.Season.Trim())
                          .Where(season => !string.IsNullOrWhiteSpace(season))
                          .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -778,13 +795,15 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         }
     }
 
+    private IEnumerable<WardrobeEntry> RandomOutfitPool(bool ownedOnly) => _allItems
+        .Where(item => !item.IsNpc && item.CanEquip && item.MeshPath is not null
+            && (ownedOnly ? _ownedItemNames.Contains(item.Name) : item.Definition.InCloset)
+            && !item.Mesh.Equals("Outfit_None", StringComparison.OrdinalIgnoreCase)
+            && ReferenceEquals(item, GetPrimarySlotItem(item)));
+
     public async Task GenerateRandomOutfitAsync(bool ownedOnly)
     {
-        var candidates = _allItems
-            .Where(item => item.CanEquip && item.MeshPath is not null
-                && (ownedOnly ? _ownedItemNames.Contains(item.Name) : item.Definition.InCloset)
-                && !item.Mesh.Equals("Outfit_None", StringComparison.OrdinalIgnoreCase)
-                && ReferenceEquals(item, GetPrimarySlotItem(item)))
+        var candidates = RandomOutfitPool(ownedOnly)
             .GroupBy(item => item.Definition.Type, StringComparer.OrdinalIgnoreCase)
             .Select(group => group.ElementAt(Random.Shared.Next(group.Count())))
             .ToList();
@@ -1116,7 +1135,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private void ApplyFilter()
     {
         var query = SearchText.Trim();
-        var filtered = _allItems.Where(item => (_selectedCategory is "All" or "Favorites"
+        var filtered = _allItems.Where(item => item.IsNpc == IsNpcCatalog && (_selectedCategory is "All" or "Favorites"
                 || item.MainCategory.Equals(_selectedCategory, StringComparison.OrdinalIgnoreCase))
             && (_selectedCategory != "Favorites" || _favoriteItemNames.Contains(item.Name))
             && (_selectedSubcategory == "All" || GetSubcategory(item).Equals(_selectedSubcategory, StringComparison.OrdinalIgnoreCase))
@@ -1146,7 +1165,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         WardrobeItems.Clear();
         var visibleItems = _filteredItems.Skip(_pageIndex * PageSize).Take(PageSize).ToArray();
         foreach (var entry in visibleItems) WardrobeItems.Add(entry);
-        CatalogSummary = _allItems.Count == 0 ? "Choose a game folder to begin" : $"{_filteredItems.Count:N0} matches of {_allItems.Count:N0} · page {PageIndicator}";
+        var total = _allItems.Count(item => item.IsNpc == IsNpcCatalog);
+        CatalogSummary = _allItems.Count == 0 ? "Choose a game folder to begin" : $"{_filteredItems.Count:N0} matches of {total:N0} · page {PageIndicator}";
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PageIndicator)));
         _ = LoadPageThumbnailsAsync(visibleItems, Interlocked.Increment(ref _thumbnailRevision));
     }
@@ -1177,8 +1197,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             OnPropertyChanged(nameof(SelectedSubcategory));
             return;
         }
-        Subcategories.Clear();
-        foreach (var value in values) Subcategories.Add(LocalizeOption(value));
+        while (Subcategories.Count > 1) Subcategories.RemoveAt(Subcategories.Count - 1);
+        if (Subcategories[0] != LocalizeOption("All")) Subcategories[0] = LocalizeOption("All");
+        foreach (var value in values.Skip(1)) Subcategories.Add(LocalizeOption(value));
         if (!_selectedSubcategory.Equals("All", StringComparison.Ordinal))
         {
             _selectedSubcategory = "All";

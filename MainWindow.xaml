@@ -61,7 +61,18 @@
           <TabItem Header="{Binding UiText[closet]}">
         <DockPanel>
           <StackPanel DockPanel.Dock="Top">
-            <TextBlock Text="{Binding UiText[wardrobe]}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="2,0,0,13"/>
+            <TabControl x:Name="WardrobeTabs" Margin="0,0,0,8">
+              <TabControl.Template>
+                <ControlTemplate TargetType="TabControl">
+                  <Border Background="{DynamicResource PanelRaised}" CornerRadius="10" Padding="3">
+                    <UniformGrid IsItemsHost="True" Columns="2"/>
+                  </Border>
+                </ControlTemplate>
+              </TabControl.Template>
+              <TabItem Header="{Binding UiText[wardrobe]}" Style="{StaticResource SettingsTabItem}" Width="Auto" FontSize="11"/>
+              <TabItem Header="NPC" Style="{StaticResource SettingsTabItem}" Width="Auto"
+                       IsSelected="{Binding IsNpcCatalog, Mode=TwoWay}"/>
+            </TabControl>
             <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" ToolTip="{Binding UiText[search]}" />
             <ComboBox ItemsSource="{Binding Categories}" SelectedItem="{Binding SelectedCategory, Mode=TwoWay}" Margin="0,8,0,0" Padding="9,7" Background="{DynamicResource PanelRaised}" Foreground="{DynamicResource TextPrimary}" BorderThickness="0">
               <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" Foreground="{DynamicResource TextPrimary}"/></DataTemplate></ComboBox.ItemTemplate>
@@ -83,7 +94,7 @@
               <TextBlock Text="{Binding PageIndicator}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource TextMuted}"/>
             </DockPanel>
           </StackPanel>
-          <ListBox ItemsSource="{Binding WardrobeItems}" SelectedItem="{Binding SelectedItem, Mode=TwoWay}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextPrimary}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+          <ListBox x:Name="WardrobeList" ItemsSource="{Binding WardrobeItems}" SelectedItem="{Binding SelectedItem, Mode=TwoWay}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextPrimary}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel IsItemsHost="True"/></ItemsPanelTemplate></ListBox.ItemsPanel>
             <ListBox.ItemContainerStyle>
               <Style TargetType="ListBoxItem">
