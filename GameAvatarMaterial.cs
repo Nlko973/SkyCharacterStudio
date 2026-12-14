@@ -57,6 +57,10 @@ internal sealed class GameAvatarMaterialCore : MaterialCore
             ? new Dictionary<string, Matrix4x4>(StringComparer.OrdinalIgnoreCase)
             : new Dictionary<string, Matrix4x4>(matrices, StringComparer.OrdinalIgnoreCase);
         _textures = textures ?? new Dictionary<string, TextureModel>();
+        // The game initializes frame luminance to 1 before scene adaptation.
+        // A zero-initialized buffer suppresses the entire caustic contribution.
+        if (program.Bindings.Any(binding => binding.Name == "u_scrollDiffuseTex"))
+            _values.TryAdd("u_averageLum", Vector4.One);
         _matchPreviewProbe = program.ShaderName == "AvatarHairClipped"
             || (program.ShaderName == "Avatar" && definition is { Type: "body", MaskTexture: "Mask_Ramp" });
         MatchPreviewProbeLuminance();

@@ -81,6 +81,11 @@ internal static class GameAvatarTextureLoader
         Add(result, "u_noise", noise);
         Add(result, "u_capeIntegrityNoise", capeIntegrity);
         Add(result, "u_windPattern", windPattern);
+        // OCEAN_CAUSTICS samples a separate scrolling intensity map. The
+        // per-outfit normal map stays on u_normTex. Both are linear in ImageDefs.
+        if (item.Definition.Shader is "AvatarOceanCausticsClipped" or "AvatarOceanCaustics"
+            or "AvatarChamOceanCaustics" or "AvatarChamBlueTear")
+            Add(result, "u_scrollDiffuseTex", Resolve(item, "Caustics2"));
         return result;
     }
 
