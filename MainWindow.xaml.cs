@@ -1056,7 +1056,7 @@ public partial class MainWindow : Window
                     textureNames.Add("u_probeCube (neutral editor fallback)");
                 foreach (var binding in shader.Bindings.Where(binding => binding.ResourceType.Contains("texture", StringComparison.OrdinalIgnoreCase)))
                     if (!textures.ContainsKey(binding.Name) && binding.Name != "u_probeCube") missingTextureNames.Add($"{shader.ShaderName}:{binding.Name}");
-                var materialCore = new GameAvatarMaterialCore(shader, values, matrices, textures)
+                var materialCore = new GameAvatarMaterialCore(shader, values, matrices, textures, partItem.Definition)
                 {
                     UseWingEffectSamplers = partItem.Definition.Type == "wing",
                 };

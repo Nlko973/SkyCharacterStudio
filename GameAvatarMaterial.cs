@@ -35,6 +35,7 @@ internal sealed class GameAvatarMaterialCore : MaterialCore
     private readonly Dictionary<string, Matrix4x4> _matrices;
     private readonly IReadOnlyDictionary<string, TextureModel> _textures;
     private readonly object _uniformSync = new();
+    private readonly bool _matchPreviewProbe;
     internal bool UseWingEffectSamplers { get; init; }
 
     public GameAvatarMaterialCore(
@@ -42,6 +43,11 @@ internal sealed class GameAvatarMaterialCore : MaterialCore
         IReadOnlyDictionary<string, Vector4>? values = null,
         IReadOnlyDictionary<string, Matrix4x4>? matrices = null,
         IReadOnlyDictionary<string, TextureModel>? textures = null)
+        : this(program, values, matrices, textures, null) { }
+
+    internal GameAvatarMaterialCore(GameAvatarShaderProgram program, IReadOnlyDictionary<string, Vector4>? values,
+        IReadOnlyDictionary<string, Matrix4x4>? matrices, IReadOnlyDictionary<string, TextureModel>? textures,
+        OutfitDefinition? definition)
     {
         _program = program;
         _values = values is null
@@ -51,14 +57,16 @@ internal sealed class GameAvatarMaterialCore : MaterialCore
             ? new Dictionary<string, Matrix4x4>(StringComparer.OrdinalIgnoreCase)
             : new Dictionary<string, Matrix4x4>(matrices, StringComparer.OrdinalIgnoreCase);
         _textures = textures ?? new Dictionary<string, TextureModel>();
-        MatchHairProbeLuminance();
+        _matchPreviewProbe = program.ShaderName == "AvatarHairClipped"
+            || (program.ShaderName == "Avatar" && definition is { Type: "body", MaskTexture: "Mask_Ramp" });
+        MatchPreviewProbeLuminance();
     }
 
-    private void MatchHairProbeLuminance()
+    private void MatchPreviewProbeLuminance()
     {
         // The direct viewport binds a constant grey cube. Match its decoded
-        // radiance to the preview ambient light used for diffuse hair shading.
-        if (_program.ShaderName == "AvatarHairClipped" && _values.TryGetValue("u_averageProbeColor", out var average))
+        // radiance to the diffuse probe for the verified hair and ramp materials.
+        if (_matchPreviewProbe && _values.TryGetValue("u_averageProbeColor", out var average))
             _values["u_probeExposure"] = new Vector4(average.W / NeutralProbeCubeCache.LinearLuminance);
     }
 
@@ -108,7 +116,7 @@ internal sealed class GameAvatarMaterialCore : MaterialCore
         lock (_uniformSync)
         {
             foreach (var pair in values) _values[pair.Key] = pair.Value;
-            if (values.ContainsKey("u_averageProbeColor")) MatchHairProbeLuminance();
+            if (values.ContainsKey("u_averageProbeColor")) MatchPreviewProbeLuminance();
         }
     }
 }
