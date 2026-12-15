@@ -111,9 +111,10 @@ internal static class GameAvatarShaderCompiler
                 reflected.Fields));
         }
         var program = new GameAvatarShaderProgram(shaderName, vertexStageSource, fragmentStageSource, vertexBytecode, fragmentBytecode, CreateHelixInputLayout(), uniformBlocks, bindings, shaderGroup, assetDirectory);
-        // These passes write opaque pixels directly to the UNORM viewport.
-        // Alpha-tested strokes discard uncovered pixels before RGB conversion.
-        if ((shaderName, shaderGroup) is ("AvatarCham", "Opaque") or ("AvatarScrollAlphaTest", "AlphaTestOpaque"))
+        // The direct UNORM viewport lacks the game's final display transfer.
+        // Keep alpha, discard, and the second depth/coverage output intact.
+        if ((shaderName, shaderGroup) is ("AvatarCham", "Opaque") or ("AvatarScrollAlphaTest", "AlphaTestOpaque")
+            or ("AvatarChamGlitterAlphaAttrib", "Blended"))
             return program with { ViewportFragmentBytecode = CompileSdrOutput(program, fragmentPath) };
         if (shaderGroup == "BlendedDepth" && bindings.Any(b => b.Name == "u_scrollDiffuseTex"))
             return AdaptViewportRefraction(program, fragmentPath);
@@ -150,7 +151,7 @@ internal static class GameAvatarShaderCompiler
     private static byte[] CompileSdrOutput(GameAvatarShaderProgram program, string path)
     {
         var source = program.FragmentSource;
-        var output = Regex.Match(source, @"struct SPIRV_Cross_Output\s*\{\s*float4 (?<color>\w+)\s*:\s*SV_Target0;\s*\};");
+        var output = Regex.Match(source, @"struct SPIRV_Cross_Output\s*\{\s*float4 (?<color>\w+)\s*:\s*SV_Target0;\s*(?:float4 \w+\s*:\s*SV_Target1;\s*)?\};");
         var insertAt = source.LastIndexOf("return stage_output;", StringComparison.Ordinal);
         if (!output.Success || insertAt < 0) return program.FragmentBytecode;
 
