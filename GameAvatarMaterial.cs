@@ -36,6 +36,7 @@ internal sealed class GameAvatarMaterialCore : MaterialCore
     private readonly IReadOnlyDictionary<string, TextureModel> _textures;
     private readonly object _uniformSync = new();
     private readonly bool _matchPreviewProbe;
+    private readonly bool _useProbeEmission;
     internal bool UseWingEffectSamplers { get; init; }
 
     public GameAvatarMaterialCore(
@@ -65,15 +66,27 @@ internal sealed class GameAvatarMaterialCore : MaterialCore
             || (program.ShaderName == "Avatar" && definition is
                 { Type: "body", MaskTexture: "Mask_Ramp" } or
                 { Type: "mask", DiffuseTexture: "CharRampS2", MaskTexture: "Mask_General" });
-        MatchPreviewProbeLuminance();
+        _useProbeEmission = program.ShaderName == "Avatar" && definition is
+            { Type: "body", MaskTexture: "Mask_Ramp", AttributeTexture: "Attrib_General" }
+            && definition.ShaderParams?.Floats?.Any(p =>
+                string.Equals(p.Name, "u_emissionScale", StringComparison.OrdinalIgnoreCase)) != true;
+        UpdatePreviewProbe();
     }
 
-    private void MatchPreviewProbeLuminance()
+    private void UpdatePreviewProbe()
     {
+        if (!_matchPreviewProbe || !_values.TryGetValue("u_averageProbeColor", out var average)) return;
         // The direct viewport binds a constant grey cube. Match its decoded
         // radiance to the diffuse probe for the verified hair and ramp materials.
-        if (_matchPreviewProbe && _values.TryGetValue("u_averageProbeColor", out var average))
-            _values["u_probeExposure"] = new Vector4(average.W / NeutralProbeCubeCache.LinearLuminance);
+        _values["u_probeExposure"] = new Vector4(average.W / NeutralProbeCubeCache.LinearLuminance);
+        if (_useProbeEmission)
+        {
+            // The Avatar writer uses peak linear RGB (not luminance) to scale
+            // the blue emission channel of the attribute map in dim scenes.
+            float peak = MathF.Max(average.X, MathF.Max(average.Y, average.Z));
+            float t = Math.Clamp((peak - 0.08f) / 0.15f, 0f, 1f);
+            _values["u_emissionScale"] = new Vector4(100f - 75f * t);
+        }
     }
 
     public override MaterialVariable CreateMaterialVariables(IEffectsManager manager, IRenderTechnique technique) =>
@@ -122,7 +135,7 @@ internal sealed class GameAvatarMaterialCore : MaterialCore
         lock (_uniformSync)
         {
             foreach (var pair in values) _values[pair.Key] = pair.Value;
-            if (values.ContainsKey("u_averageProbeColor")) MatchPreviewProbeLuminance();
+            if (values.ContainsKey("u_averageProbeColor")) UpdatePreviewProbe();
         }
     }
 }
