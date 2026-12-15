@@ -612,6 +612,9 @@ public partial class MainWindow : Window
     private void Listen_Click(object sender, RoutedEventArgs e) =>
         _viewModel.Listen((sender as Button)?.DataContext is VoiceTile voice ? voice.Id : _viewModel.EffectiveVoiceId);
 
+    private void PreviousVoiceSample_Click(object sender, RoutedEventArgs e) => _viewModel.StepVoiceSample(-1);
+    private void NextVoiceSample_Click(object sender, RoutedEventArgs e) => _viewModel.StepVoiceSample(1);
+
     private void StopVoice_Click(object sender, RoutedEventArgs e) => _viewModel.StopVoice();
 
     private void CopyId_Click(object sender, RoutedEventArgs e)

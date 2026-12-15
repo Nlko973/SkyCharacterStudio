@@ -318,6 +318,20 @@
                     <TextBlock Text="{Binding EffectiveVoiceName}" FontSize="17" FontWeight="SemiBold" Margin="0,3"/>
                     <TextBlock Text="{Binding UiText[voice_effect]}" Foreground="{DynamicResource Accent}" FontWeight="SemiBold"
                                Visibility="{Binding VoiceOverridden, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                    <DockPanel Margin="0,6,0,0">
+                      <Button x:Name="PreviousVoiceSample" Content="‹" Width="32" Padding="5,2" FontSize="17"
+                              Click="PreviousVoiceSample_Click" IsEnabled="{Binding CanStepVoice}"
+                              ToolTip="{Binding UiText[previous_sample]}" AutomationProperties.Name="{Binding UiText[previous_sample]}"/>
+                      <TextBlock x:Name="VoiceSampleCounter" Text="{Binding VoiceSampleNumber}" MinWidth="52" FontWeight="SemiBold"
+                                 TextAlignment="Center" VerticalAlignment="Center"/>
+                      <Button x:Name="NextVoiceSample" Content="›" Width="32" Padding="5,2" FontSize="17"
+                              Click="NextVoiceSample_Click" IsEnabled="{Binding CanStepVoice}"
+                              ToolTip="{Binding UiText[next_sample]}" AutomationProperties.Name="{Binding UiText[next_sample]}"/>
+                      <CheckBox x:Name="PinVoiceSample" Content="{Binding UiText[pin_sample]}" IsChecked="{Binding VoiceSamplePinned}"
+                                IsEnabled="{Binding CanPlayVoice}" ToolTip="{Binding UiText[pin_sample_hint]}"
+                                Margin="12,0,0,0" VerticalAlignment="Center" VerticalContentAlignment="Center"
+                                Foreground="{DynamicResource TextPrimary}"/>
+                    </DockPanel>
                     <DockPanel Margin="0,8,0,0">
                       <Button x:Name="StopVoiceButton" Content="{Binding UiText[stop_audio]}" DockPanel.Dock="Right"
                               Margin="6,0,0,0" Padding="11,6" IsEnabled="{Binding PlayingVoice}" Click="StopVoice_Click"/>

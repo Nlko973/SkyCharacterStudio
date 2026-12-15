@@ -8,7 +8,9 @@ namespace SkyCharacterStudio;
 internal sealed record GameVoice(string Id, string Russian, string English, BitmapSource? Icon,
     IReadOnlyList<VoiceSample> Samples, string Bank)
 {
-    public int NextSample { get; set; }
+    public int SampleIndex { get; set; }
+    public bool HasPlayed { get; set; }
+    public bool Pinned { get; set; }
     public bool Unreadable { get; set; }
     public bool Available => !Unreadable && Samples.Count > 0;
 }
@@ -18,6 +20,10 @@ public sealed record VoiceTile(string Id, string Title, BitmapSource? Icon, bool
 public sealed partial class MainViewModel
 {
     private IReadOnlyList<GameVoice> _voices = [];
+    private readonly string _voicePinsPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "SkyCharacterStudio", "voice-pins.json");
+    private Dictionary<string, string> _voicePins = new();
     private string? _selectedVoiceId;
     private string _playbackText = "";
     private WaveOutEvent? _output;
@@ -26,8 +32,23 @@ public sealed partial class MainViewModel
     public string? SelectedVoiceId => _selectedVoiceId;
     public string? EffectiveVoiceId => _activeSpells.Find(s => s.Slot == SpellSlot.Voice)?.Voice ?? _selectedVoiceId;
     public bool VoiceOverridden => _activeSpells.Any(s => s.Slot == SpellSlot.Voice);
-    public string EffectiveVoiceName => VoiceName(_voices.FirstOrDefault(v => v.Id == EffectiveVoiceId));
-    public bool CanPlayVoice => _voices.Any(v => v.Id == EffectiveVoiceId && v.Available);
+    private GameVoice? ActiveVoice => _voices.FirstOrDefault(v => v.Id == EffectiveVoiceId);
+    public string EffectiveVoiceName => VoiceName(ActiveVoice);
+    public bool CanPlayVoice => ActiveVoice is { Available: true };
+    public bool CanStepVoice => ActiveVoice is { Available: true, Samples.Count: > 1 };
+    public string VoiceSampleNumber => ActiveVoice is { Available: true } voice
+        ? $"{voice.SampleIndex + 1}/{voice.Samples.Count}" : "—";
+    public bool VoiceSamplePinned
+    {
+        get => ActiveVoice is { Available: true, Pinned: true };
+        set
+        {
+            if (ActiveVoice is not { Available: true } voice || value == voice.Pinned) return;
+            voice.Pinned = value;
+            SaveVoicePin(voice);
+            OnPropertyChanged(nameof(VoiceSamplePinned));
+        }
+    }
     public string PlaybackText { get => _playbackText; private set => Set(ref _playbackText, value); }
     public bool PlayingVoice => _output is not null;
     public IReadOnlyList<VoiceTile> Voices => _voices.Select(v => new VoiceTile(v.Id, VoiceName(v), v.Icon,
@@ -86,10 +107,46 @@ public sealed partial class MainViewModel
     private void LoadVoices(List<GameVoice> voices)
     {
         StopVoice();
+        try
+        {
+            if (File.Exists(_voicePinsPath))
+                _voicePins = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(_voicePinsPath)) ?? new();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            PlaybackText = Russian ? "Не удалось загрузить закреплённые варианты." : "Could not load pinned samples.";
+        }
+        // Match authored names rather than positions, as updates can reorder a bank.
+        foreach (var voice in voices)
+        {
+            if (!_voicePins.TryGetValue(voice.Id, out var name)) continue;
+            for (int i = 0; i < voice.Samples.Count; i++)
+                if (voice.Samples[i].Name == name)
+                {
+                    voice.SampleIndex = i;
+                    voice.Pinned = true;
+                    break;
+                }
+        }
         _voices = voices;
         if (!voices.Any(v => v.Id == _selectedVoiceId && v.Available))
             _selectedVoiceId = voices.FirstOrDefault(v => v.Available)?.Id;
         RefreshVoices();
+    }
+
+    private void SaveVoicePin(GameVoice voice)
+    {
+        if (voice.Pinned) _voicePins[voice.Id] = voice.Samples[voice.SampleIndex].Name;
+        else _voicePins.Remove(voice.Id);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_voicePinsPath)!);
+            File.WriteAllText(_voicePinsPath, JsonSerializer.Serialize(_voicePins));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            PlaybackText = Russian ? "Вариант сохранён только до закрытия редактора." : "Sample choice saved for this session only.";
+        }
     }
 
     private void RefreshVoices()
@@ -100,6 +157,9 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(EffectiveVoiceName));
         OnPropertyChanged(nameof(VoiceOverridden));
         OnPropertyChanged(nameof(CanPlayVoice));
+        OnPropertyChanged(nameof(CanStepVoice));
+        OnPropertyChanged(nameof(VoiceSampleNumber));
+        OnPropertyChanged(nameof(VoiceSamplePinned));
     }
 
     public void SelectVoice(string id)
@@ -124,8 +184,19 @@ public sealed partial class MainViewModel
     public void Listen(string? id)
     {
         if (_voices.FirstOrDefault(v => v.Id == id && v.Available) is not { } voice) return;
+        PlaySample(voice, voice.HasPlayed && !voice.Pinned ? 1 : 0);
+    }
+
+    public void StepVoiceSample(int direction)
+    {
+        if (ActiveVoice is { Available: true, Samples.Count: > 1 } voice && direction is -1 or 1)
+            PlaySample(voice, direction);
+    }
+
+    private void PlaySample(GameVoice voice, int step)
+    {
         StopVoice();
-        int index = voice.NextSample;
+        int index = (voice.SampleIndex + step + voice.Samples.Count) % voice.Samples.Count;
         try
         {
             var bytes = voice.Samples[index].Decode();
@@ -140,8 +211,11 @@ public sealed partial class MainViewModel
             };
             output.Init(_input);
             output.Play();
-            voice.NextSample = (index + 1) % voice.Samples.Count;
+            voice.SampleIndex = index;
+            voice.HasPlayed = true;
             PlaybackText = $"{VoiceName(voice)} · {index + 1}/{voice.Samples.Count}";
+            if (voice.Pinned && step != 0) SaveVoicePin(voice);
+            if (voice.Id == EffectiveVoiceId) OnPropertyChanged(nameof(VoiceSampleNumber));
             OnPropertyChanged(nameof(PlayingVoice));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
