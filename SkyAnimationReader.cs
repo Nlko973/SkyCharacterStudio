@@ -7,6 +7,10 @@ namespace SkyCharacterStudio;
 
 internal sealed record SkyBone(string Name, int ParentIndex, Matrix4x4 InverseBind);
 internal readonly record struct SkyPose(Vector3 Scale, Quaternion Rotation, Vector3 Translation);
+internal sealed record SkyEffectCue(int Start, int End, string Name, string Bone, Vector3 Offset,
+    byte Attachment, uint Mode, float MaxDistance, byte Flags);
+internal sealed record SkyClipEntry(string Pack, string Name, int Start, int End, float Speed,
+    IReadOnlyList<SkyEffectCue> Effects);
 internal sealed record SkyAnimationClip(string Name, IReadOnlyList<SkyBone> Bones, IReadOnlyList<SkyPose[]> Frames, int StartFrame, int EndFrame)
 {
     public const int FramesPerSecond = 30;
@@ -158,15 +162,20 @@ internal static class SkyAnimationReader
     }
 
     private static IReadOnlyList<(string Name, int Start, int End, float Speed)> ReadVersion8AnimationNames(
-        byte[] data, string packName)
+        byte[] data, string packName) =>
+        ReadIndex(data, name => name == packName, false)
+            .Select(c => (c.Name, c.Start, c.End, c.Speed)).ToArray();
+
+    internal static IReadOnlyList<SkyClipEntry> ReadIndex(byte[] data, Func<string, bool> include, bool readEffects = true)
     {
         var reader = new BufferReader(data);
-        reader.Skip(4);
+        if (reader.ReadUInt32() != 8) throw new InvalidDataException("Expected AnimationList v8.");
         var packCount = reader.ReadCount(10_000);
-        var result = new List<(string Name, int Start, int End, float Speed)>();
+        var result = new List<SkyClipEntry>();
         for (var pack = 0; pack < packCount; pack++)
         {
-            var matches = reader.ReadNameField().Equals(packName, StringComparison.Ordinal);
+            var packName = reader.ReadNameField();
+            var matches = include(packName);
             var clipCount = reader.ReadCount(20_000);
             for (var clip = 0; clip < clipCount; clip++)
             {
@@ -185,15 +194,26 @@ internal static class SkyAnimationReader
                     reader.SkipNameField(); // Bone
                     reader.Skip(33); // Distance, bus, volume, flags, chance, material and weight
                 }
+                var cues = matches && readEffects && effectCount > 0
+                    ? new SkyEffectCue[effectCount] : Array.Empty<SkyEffectCue>();
                 for (var effect = 0; effect < effectCount; effect++)
                 {
-                    reader.Skip(8); // Start and end frame
-                    reader.SkipNameField(); // Effect
-                    reader.SkipNameField(); // Bone
-                    reader.Skip(22); // Offset, attachment flags and maximum distance
+                    if (cues.Length > 0)
+                    {
+                        cues[effect] = new SkyEffectCue(checked((int)reader.ReadUInt32()), checked((int)reader.ReadUInt32()),
+                            reader.ReadNameField(), reader.ReadNameField(), reader.ReadVector3(),
+                            reader.ReadByte(), reader.ReadUInt32(), reader.ReadSingle(), reader.ReadByte());
+                    }
+                    else
+                    {
+                        reader.Skip(8);
+                        reader.SkipNameField();
+                        reader.SkipNameField();
+                        reader.Skip(22);
+                    }
                 }
                 if (matches && start > 0 && end >= start)
-                    result.Add((name, start, end, float.IsFinite(speed) && speed > 0 ? speed : 1));
+                    result.Add(new SkyClipEntry(packName, name, start, end, float.IsFinite(speed) && speed > 0 ? speed : 1, cues));
             }
         }
         if (reader.Remaining != 0) throw new InvalidDataException("Unexpected data after the AnimationList records.");
@@ -367,6 +387,7 @@ internal static class SkyAnimationReader
             _offset += length;
             return name;
         }
+        public byte ReadByte() { Ensure(data, _offset, 1); return data[_offset++]; }
         public void SkipNameField() => Skip(ReadCount(1024));
         public byte[] ReadBytes(int count) { Ensure(data, _offset, count); var value = data.AsSpan(_offset, count).ToArray(); _offset += count; return value; }
         public Vector3 ReadVector3() => new(ReadSingle(), ReadSingle(), ReadSingle());
