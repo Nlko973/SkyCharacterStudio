@@ -140,6 +140,7 @@ internal sealed class GameAvatarMaterialVariable : MaterialVariable
     private readonly GameAvatarMaterialCore _material;
     private readonly GameAvatarShaderProgram _program;
     private readonly ShaderResourceView? _neutralProbeCube;
+    private RenderContext? _refractionContext;
 
     public GameAvatarMaterialVariable(
         IEffectsManager manager,
@@ -207,6 +208,8 @@ internal sealed class GameAvatarMaterialVariable : MaterialVariable
             else if (binding.Stage.Equals("Fragment", StringComparison.OrdinalIgnoreCase))
                 deviceContext.SetShaderResource(HelixToolkit.SharpDX.Shaders.PixelShader.Type, binding.Slot, view.TextureView);
         }
+        if (_program.ViewportRefraction.HasValue)
+            _refractionContext = context.OITRenderStage == OITRenderStage.None ? context : null;
         // The official glass shader refracts the opaque scene. In the weighted
         // transparency pass, its target is separate from the opaque color.
         if (context.OITRenderStage == OITRenderStage.SinglePassWeighted
@@ -242,8 +245,42 @@ internal sealed class GameAvatarMaterialVariable : MaterialVariable
     {
         var indexCount = bufferModel.IndexBuffer?.ElementCount ?? 0;
         Interlocked.Increment(ref DrawCallCount);
-        if (indexCount > 0)
+        var context = _refractionContext;
+        _refractionContext = null;
+        if (indexCount <= 0) return;
+        if (context?.RenderHost.RenderBuffer is not { } buffer || _program.ViewportRefraction is not { } slots
+            || buffer.ColorBuffer?.Resource is not Texture2D color || buffer.DepthStencilBuffer?.Resource is not Texture2D depth
+            || color.Description.SampleDescription.Count != 1 || depth.Description.SampleDescription.Count != 1
+            || buffer.DepthStencilBuffer.DepthStencilView is not { } depthView)
+        {
             DrawIndexed(deviceContext, indexCount, instanceCount);
+            return;
+        }
+
+        // Snapshot both writable targets before the refracting draw. The
+        // full-size copies go back to the viewport pool after unbinding.
+        using var sceneColor = context.GetOffScreenRT(OffScreenTextureSize.Full, color.Description.Format);
+        using var sceneDepth = context.GetOffScreenDS(OffScreenTextureSize.Full, depthView.Description.Format);
+        if (sceneColor?.Resource is not Texture2D colorCopy || sceneDepth?.Resource is not Texture2D depthCopy
+            || sceneColor.TextureView is null || sceneDepth.TextureView is null)
+        {
+            DrawIndexed(deviceContext, indexCount, instanceCount);
+            return;
+        }
+        deviceContext.CopyResource(color, colorCopy);
+        deviceContext.CopyResource(depth, depthCopy);
+        var pixel = HelixToolkit.SharpDX.Shaders.PixelShader.Type;
+        try
+        {
+            deviceContext.SetShaderResource(pixel, slots.Color, sceneColor.TextureView);
+            deviceContext.SetShaderResource(pixel, slots.Depth, sceneDepth.TextureView);
+            DrawIndexed(deviceContext, indexCount, instanceCount);
+        }
+        finally
+        {
+            deviceContext.SetShaderResource(pixel, slots.Color, null);
+            deviceContext.SetShaderResource(pixel, slots.Depth, null);
+        }
     }
 
     protected override void OnDispose(bool disposeManagedResources)
@@ -277,6 +314,8 @@ internal sealed class GameAvatarMaterialVariable : MaterialVariable
             var descriptor = authored ?? (textureName switch
             {
                 "u_probeCube" => DefaultSamplers.IBLSampler,
+                "u_opaqueColor" or "u_opaqueDepth" when program.ViewportRefraction.HasValue
+                    => GameAvatarFullscreenPass.ClampSamplerDescription(Filter.MinMagMipPoint),
                 "u_windPattern" => DefaultSamplers.LinearSamplerWrapAni1,
                 "u_lightPRTex" or "u_lightCSTex" or "u_capeIntegrityNoise" => DefaultSamplers.LinearSamplerClampAni1,
                 _ => DefaultSamplers.LinearSamplerWrapAni4,

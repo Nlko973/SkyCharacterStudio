@@ -74,7 +74,9 @@ internal sealed class GameAvatarFullscreenPass : IDisposable
     internal static SamplerState CreateTargetSampler(Device device, bool linear) =>
         CreateClampSampler(device, linear ? Filter.MinMagLinearMipPoint : Filter.MinMagMipPoint);
 
-    internal static SamplerState CreateClampSampler(Device device, Filter filter) => new(device, new SamplerStateDescription
+    internal static SamplerState CreateClampSampler(Device device, Filter filter) => new(device, ClampSamplerDescription(filter));
+
+    internal static SamplerStateDescription ClampSamplerDescription(Filter filter) => new()
     {
         Filter = filter,
         AddressU = TextureAddressMode.Clamp,
@@ -84,7 +86,7 @@ internal sealed class GameAvatarFullscreenPass : IDisposable
         MaximumLod = 1000,
         MaximumAnisotropy = 1,
         ComparisonFunction = Comparison.Never,
-    });
+    };
 
     private static byte[] Compile(Context cross, string path, string profile, bool flipY)
     {

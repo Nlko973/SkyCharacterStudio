@@ -23,6 +23,7 @@ internal sealed record GameAvatarShaderProgram(
 {
     // The layered renderer consumes linear RGB and supplies its own SDR pass.
     public byte[] ViewportFragmentBytecode { get; init; } = FragmentBytecode;
+    public (int Color, int Depth)? ViewportRefraction { get; init; }
 }
 
 /// <summary>
@@ -114,7 +115,36 @@ internal static class GameAvatarShaderCompiler
         // Alpha-tested strokes discard uncovered pixels before RGB conversion.
         if ((shaderName, shaderGroup) is ("AvatarCham", "Opaque") or ("AvatarScrollAlphaTest", "AlphaTestOpaque"))
             return program with { ViewportFragmentBytecode = CompileSdrOutput(program, fragmentPath) };
+        if (shaderGroup == "BlendedDepth" && bindings.Any(b => b.Name == "u_scrollDiffuseTex"))
+            return AdaptViewportRefraction(program, fragmentPath);
         return program;
+    }
+
+    private static GameAvatarShaderProgram AdaptViewportRefraction(GameAvatarShaderProgram program, string path)
+    {
+        var source = program.FragmentSource;
+        var color = program.Bindings.FirstOrDefault(b => b.Stage == "Fragment" && b.Name == "u_opaqueColor");
+        var depth = program.Bindings.FirstOrDefault(b => b.Stage == "Fragment" && b.Name == "u_opaqueDepth");
+        if (color is null || depth is null) return program;
+
+        // Projected UVs in the game address a bottom-up framebuffer. The
+        // Helix viewport is top-down and clears conventional depth to 1.
+        // Only adapt the two scene reads, never the material UVs or layered pass.
+        foreach (var binding in new[] { color, depth })
+        {
+            var texture = Regex.Match(source, $@"Texture2D<float4>\s+(\w+)\s*:\s*register\(t{binding.Slot}\)");
+            if (!texture.Success) return program;
+            var sample = new Regex($@"\b({texture.Groups[1].Value}\.SampleLevel\(\w+,\s*)(\w+\.xy)(,\s*0\.0f\))"
+                + (binding == depth ? @"\.x == 0\.0f" : ""));
+            if (sample.Matches(source).Count != 1) return program;
+            source = sample.Replace(source, "$1(float2(0, 1) + $2 * float2(1, -1))$3"
+                + (binding == depth ? ".x == 1.0f" : ""));
+        }
+        return program with
+        {
+            ViewportFragmentBytecode = CompileHlsl(source, "ps_5_0", path),
+            ViewportRefraction = (color.Slot, depth.Slot),
+        };
     }
 
     private static byte[] CompileSdrOutput(GameAvatarShaderProgram program, string path)
