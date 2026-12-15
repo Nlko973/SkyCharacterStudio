@@ -62,7 +62,9 @@ internal sealed class GameAvatarMaterialCore : MaterialCore
         if (program.Bindings.Any(binding => binding.Name == "u_scrollDiffuseTex"))
             _values.TryAdd("u_averageLum", Vector4.One);
         _matchPreviewProbe = program.ShaderName == "AvatarHairClipped"
-            || (program.ShaderName == "Avatar" && definition is { Type: "body", MaskTexture: "Mask_Ramp" });
+            || (program.ShaderName == "Avatar" && definition is
+                { Type: "body", MaskTexture: "Mask_Ramp" } or
+                { Type: "mask", DiffuseTexture: "CharRampS2", MaskTexture: "Mask_General" });
         MatchPreviewProbeLuminance();
     }
 
