@@ -9,7 +9,9 @@ namespace SkyModel.Core.Parsing;
 
 public static class TgcMeshReader
 {
-    public static MeshData ReadMesh(string filepath)
+    public static MeshData ReadMesh(string filepath) => ReadWithAnimation(filepath, out _);
+
+    internal static MeshData ReadWithAnimation(string filepath, out byte[] embeddedSkeletonRaw)
     {
         var raw = File.ReadAllBytes(filepath);
         if (raw.Length < 0x58)
@@ -55,7 +57,7 @@ public static class TgcMeshReader
         }
 
         var src = raw.AsSpan(payloadOffset + 12, compressedSize).ToArray();
-        var embeddedSkeletonRaw = raw.AsSpan(payloadOffset + 12 + compressedSize).ToArray();
+        embeddedSkeletonRaw = raw.AsSpan(payloadOffset + 12 + compressedSize).ToArray();
 
         byte[] dest;
         if (isCompressed != 0)

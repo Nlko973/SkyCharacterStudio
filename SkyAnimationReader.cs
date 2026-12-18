@@ -29,8 +29,10 @@ internal sealed record SkyAnimationClip(string Name, IReadOnlyList<SkyBone> Bone
 internal static class SkyAnimationReader
 {
     public static IReadOnlyList<SkyAnimationClip> Read(string path, string? animationListPath = null)
+        => ReadPack(File.ReadAllBytes(path), animationListPath);
+
+    internal static IReadOnlyList<SkyAnimationClip> ReadPack(byte[] data, string? animationListPath)
     {
-        var data = File.ReadAllBytes(path);
         if (data.Length < 81) throw new InvalidDataException("The animpack header is incomplete.");
         var version = U32(data, 0);
         var name = ReadName(data, 4, 64);

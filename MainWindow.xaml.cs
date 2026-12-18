@@ -1125,6 +1125,7 @@ public partial class MainWindow : Window
             _gameEffectsManager = nextManager;
             try
             {
+                ClearHandProps();
                 GameShaderMeshVisual.Children.Clear();
                 GameShaderViewport.EffectsManager = nextManager;
                 Interlocked.Exchange(ref GameAvatarMaterialVariable.ResourceBindCount, 0);
@@ -1136,6 +1137,12 @@ public partial class MainWindow : Window
                 _avatarMaterials.AddRange(materials);
                 _animatedAvatars.Clear();
                 _animatedAvatars.AddRange(animatedAvatars);
+                _handShader = programs.Values.FirstOrDefault(program => program.ShaderName == "Avatar");
+                if (_phase is not null)
+                {
+                    SetHandProps();
+                    if (_handBindings.Count > 0) RenderAnimationFrame((int)AnimationFrameSlider.Value);
+                }
             }
             finally
             {
@@ -1490,6 +1497,7 @@ public partial class MainWindow : Window
             .ToDictionary(pair => pair.Name, pair => pair.index, StringComparer.OrdinalIgnoreCase);
         var world = SkyMeshPose.BuildWorld(clip.Bones, pose);
         _chibi?.UpdatePose(nameToIndex, world);
+        PoseHandProps(frameIndex, nameToIndex, world);
 
         foreach (var binding in _animatedMeshes)
         {

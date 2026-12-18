@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -62,6 +62,7 @@ public partial class MainWindow
     {
         _catalogRequest++;
         ClearExpressionPlayback();
+        _handAssets.Clear();
         _expressions = null;
         _expression = null;
         _motion = null;
@@ -231,6 +232,8 @@ public partial class MainWindow
     {
         var option = _animationSegments.FirstOrDefault(x => x.Clip.StartFrame == entry.Start - 1 && x.Clip.EndFrame == entry.End - 1);
         if (option is null || !CanAnimate(option.Clip)) return false;
+        _phase = entry;
+        SetHandProps();
         _changingPhase = true;
         try
         {
@@ -238,7 +241,6 @@ public partial class MainWindow
             else AnimationSegmentBox.SelectedItem = option;
         }
         finally { _changingPhase = false; }
-        _phase = entry;
         _isPosePlaying = option.Clip.FrameCount > 1;
         SetPlaybackStart(0);
         ExpressionTransport.Visibility = Visibility.Visible;
@@ -258,6 +260,7 @@ public partial class MainWindow
 
     private void ClearExpressionPlayback()
     {
+        ClearHandProps();
         _phase = null;
         if (ExpressionTransport is not null) ExpressionTransport.Visibility = Visibility.Collapsed;
     }
