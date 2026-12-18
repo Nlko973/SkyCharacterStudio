@@ -22,6 +22,18 @@ dotnet build SkyCharacterStudio.csproj -c Release
 
 The editor reads game files locally from the installation selected by the user. Game files and assets are not included in this repository.
 
+## Build checks in Codex Cloud
+
+Choose this repository and the branch you are working on. Use .NET SDK 9 or 10
+and allow NuGet package restore during setup. From the repository root, run
+`bash scripts/check-build.sh`. This compiles the WPF project in Release and
+checks the managed assembly and native shader library. No game assets,
+Steam account or secrets are needed.
+
+Run the editor and verify graphics, animations and audio separately on Windows
+with a local game installation. A successful cloud build only checks compilation
+and the listed output files.
+
 ## Ownership and attribution
 
 All rights to *Sky: Children of the Light*, including its game content, assets, names, and trademarks, belong to Thatgamecompany (TGC). This editor uses locally installed game resources for its functionality; it does not claim ownership of or redistribute those resources.
