@@ -21,6 +21,9 @@ internal static class GameIconLoader
         if (SkyResourceResolver.FindTextureFile(sourcePath, iconName) is { } direct
             && GameTextureLoader.Load(direct) is BitmapSource directBitmap) return directBitmap;
         var region = FindRegion(sourcePath, iconName);
+        if (region is null && iconName.StartsWith("UiEmote", StringComparison.Ordinal) &&
+            iconName.EndsWith("Anim", StringComparison.Ordinal))
+            region = FindRegion(sourcePath, iconName[..^4] + "0");
         if (region is null) return null;
         var atlasPath = SkyResourceResolver.FindTextureFile(sourcePath, region.Atlas);
         if (atlasPath is null || GameTextureLoader.Load(atlasPath) is not BitmapSource atlas) return null;

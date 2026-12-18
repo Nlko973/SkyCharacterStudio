@@ -71,6 +71,7 @@
       </Setter>
     </Style>
     <Style x:Key="SettingsTabItem" TargetType="TabItem">
+      <Setter Property="Padding" Value="10,8"/>
       <Setter Property="Foreground" Value="{DynamicResource TextMuted}" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="FontSize" Value="12" />
@@ -79,7 +80,7 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="TabItem">
-            <Border x:Name="TabSurface" Background="Transparent" CornerRadius="10" Padding="10,8" Margin="1,0">
+            <Border x:Name="TabSurface" Background="Transparent" CornerRadius="10" Padding="{TemplateBinding Padding}" Margin="1,0">
               <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" />
             </Border>
             <ControlTemplate.Triggers>

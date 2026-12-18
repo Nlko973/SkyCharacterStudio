@@ -113,6 +113,7 @@ public partial class MainWindow : Window
             }
             if (_isPosePlaying && _activeAnimation is { FrameCount: > 1 } clip)
             {
+                if (ChangeExpressionPhase(clip, elapsed - _playbackStartTime)) return;
                 var next = clip.PlaybackFrame(_playbackStartFrame, elapsed - _playbackStartTime);
                 if (next == (int)Math.Round(AnimationFrameSlider.Value)) return;
                 _advancingPose = true;
@@ -705,7 +706,11 @@ public partial class MainWindow : Window
     private void ViewModel_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(MainViewModel.SelectedTheme)) ApplyTheme(_viewModel.SelectedTheme);
-        if (e.PropertyName == nameof(MainViewModel.SelectedLanguage)) UpdateAnimationControlText();
+        if (e.PropertyName == nameof(MainViewModel.SelectedLanguage))
+        {
+            UpdateAnimationControlText();
+            RefreshExpressionLabels();
+        }
         if (e.PropertyName == nameof(MainViewModel.TextureRenderMode)) ApplyTextureRenderMode();
         if (e.PropertyName == nameof(MainViewModel.SelectedItem))
         {
@@ -815,6 +820,7 @@ public partial class MainWindow : Window
             _viewModel.ShaderStatus = $"Could not list Sky animation packs: {ex.Message}";
         }
         finally { _loadingAnimationPacks = false; }
+        ResetExpressions();
         if (AnimationPackBox.SelectedItem is AnimationPackOption selected) _ = LoadAnimationPackAsync(selected);
     }
 
@@ -826,6 +832,7 @@ public partial class MainWindow : Window
 
     private async Task LoadAnimationPackAsync(AnimationPackOption selected)
     {
+        ClearExpressionPlayback();
         var revision = Interlocked.Increment(ref _animationLoadRevision);
         _activeAnimation = null;
         _isPosePlaying = false;
@@ -869,6 +876,7 @@ public partial class MainWindow : Window
 
     private void UpdateSelectedAnimationSegment()
     {
+        if (!_changingPhase) ClearExpressionPlayback();
         if (AnimationSegmentBox.SelectedItem is not AnimationSegmentOption selected)
         {
             _activeAnimation = null;
